@@ -1,4 +1,5 @@
 import { getSupabaseAdmin } from '../../lib/supabase-admin.js';
+import { applySafeCors } from '../../lib/cors.js';
 
 const BN_TO_EN_DIGITS: Record<string, string> = {
   '০': '0', '১': '1', '২': '2', '৩': '3', '৪': '4',
@@ -98,14 +99,7 @@ const saveFallbackProviderConfig = async (supabaseAdmin: any, cleanCfg: any) => 
 };
 
 export default async function handler(req: any, res: any) {
-  const origin = req.headers?.origin;
-  if (origin) {
-    res.setHeader('Access-Control-Allow-Origin', origin);
-    res.setHeader('Vary', 'Origin');
-  }
-  res.setHeader('Access-Control-Allow-Credentials', 'true');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,POST,PUT,PATCH');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
+  applySafeCors(req, res, 'GET,OPTIONS,POST,PUT,PATCH');
 
   if (req.method === 'OPTIONS') {
     return res.status(200).end();

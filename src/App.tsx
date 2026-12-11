@@ -1,46 +1,51 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { OfflineService } from 'services/OfflineService';
 import { useSyncEngine } from 'hooks/useOffline';
 import { useAndroidBackHandler } from 'hooks/useAndroidBackHandler';
 import { OfflineIndicator } from 'components/OfflineIndicator';
 import { useAuth } from 'hooks/useAuth';
-import Auth from 'pages/Auth';
 import Layout from 'components/Layout';
-import Home from 'pages/Home';
-import Departments from 'pages/Departments';
-import Members from 'pages/Members';
-import MemberDetails from 'pages/MemberDetails';
-import MemberForm from 'pages/MemberForm';
-import MemberAccounting from 'pages/MemberAccounting';
-import Account from 'pages/Account';
-import AssociationManagement from './pages/AssociationManagement';
-import SonghoManagement from './pages/SonghoManagement';
-
-import SuperAccount from 'pages/SuperAccount';
-import AdminPanel from 'pages/AdminPanel';
-import WalletSMS from 'pages/WalletSMS';
-import CommitteeManagement from 'pages/CommitteeManagement';
-import DataManagement from 'pages/DataManagement';
-import CommitteeFinances from 'pages/CommitteeFinances';
-import Subscriptions from 'pages/Subscriptions';
-import MemberParticipation from 'pages/MemberParticipation';
-import Meetings from 'pages/Meetings';
-import Minutes from 'pages/MeetingMinutes';
-import Events from 'pages/Events';
-import VoiceBroadcast from 'pages/VoiceBroadcast';
-import SmsVoiceMenu from 'pages/SmsVoiceMenu';
-import MeetingCalendar from 'pages/MeetingCalendar';
-import Tutorials from 'pages/Tutorials';
-import Polls from 'pages/Polls';
-import NoticeBoard from 'pages/NoticeBoard';
-import { VoiceServiceDashboard } from 'components/VoiceServiceDashboard';
-import { TutorialsManager } from 'components/TutorialsManager';
-import { ManagerManagement } from 'components/ManagerManagement';
 import { View, Department as Department, Member as Member, Language } from 'types';
-import { t } from 'translations';
-import { BookOpen, ShieldAlert, CheckCircle2, AlertCircle, Lock, RefreshCw, LogOut, Calendar, CreditCard } from 'lucide-react';
+import { ShieldAlert, CheckCircle2, AlertCircle, Lock, RefreshCw, LogOut, Calendar, CreditCard } from 'lucide-react';
 import { createPortal } from 'react-dom';
+
+const Auth = lazy(() => import('pages/Auth'));
+const Home = lazy(() => import('pages/Home'));
+const Departments = lazy(() => import('pages/Departments'));
+const Members = lazy(() => import('pages/Members'));
+const MemberDetails = lazy(() => import('pages/MemberDetails'));
+const MemberForm = lazy(() => import('pages/MemberForm'));
+const MemberAccounting = lazy(() => import('pages/MemberAccounting'));
+const Account = lazy(() => import('pages/Account'));
+const AssociationManagement = lazy(() => import('./pages/AssociationManagement'));
+const SonghoManagement = lazy(() => import('./pages/SonghoManagement'));
+const SuperAccount = lazy(() => import('pages/SuperAccount'));
+const AdminPanel = lazy(() => import('pages/AdminPanel'));
+const WalletSMS = lazy(() => import('pages/WalletSMS'));
+const CommitteeManagement = lazy(() => import('pages/CommitteeManagement'));
+const DataManagement = lazy(() => import('pages/DataManagement'));
+const CommitteeFinances = lazy(() => import('pages/CommitteeFinances'));
+const Subscriptions = lazy(() => import('pages/Subscriptions'));
+const MemberParticipation = lazy(() => import('pages/MemberParticipation'));
+const Meetings = lazy(() => import('pages/Meetings'));
+const Minutes = lazy(() => import('pages/MeetingMinutes'));
+const Events = lazy(() => import('pages/Events'));
+const VoiceBroadcast = lazy(() => import('pages/VoiceBroadcast'));
+const SmsVoiceMenu = lazy(() => import('pages/SmsVoiceMenu'));
+const MeetingCalendar = lazy(() => import('pages/MeetingCalendar'));
+const Tutorials = lazy(() => import('pages/Tutorials'));
+const Polls = lazy(() => import('pages/Polls'));
+const NoticeBoard = lazy(() => import('pages/NoticeBoard'));
+const VoiceServiceDashboard = lazy(() => import('components/VoiceServiceDashboard').then(m => ({ default: m.VoiceServiceDashboard })));
+const TutorialsManager = lazy(() => import('components/TutorialsManager').then(m => ({ default: m.TutorialsManager })));
+const ManagerManagement = lazy(() => import('components/ManagerManagement').then(m => ({ default: m.ManagerManagement })));
+
+const ViewLoader = () => (
+  <div className="min-h-[50vh] flex flex-col items-center justify-center">
+    <div className="w-10 h-10 rounded-full border-[2.5px] border-[#E2E8F0]/30 dark:border-[#334155]/30 border-t-[#0fb5ab] dark:border-t-[#42f5e9] animate-spin" />
+  </div>
+);
 
 const App: React.FC = () => {
   const { session, profile, madrasah, loading, authError, handleLogout, refreshMadrasah, signInAsMember } = useAuth();
@@ -185,7 +190,11 @@ const App: React.FC = () => {
     </div>
   );
 
-  if (!session && !madrasah) return <Auth lang={lang} signInAsMember={signInAsMember} />;
+  if (!session && !madrasah) return (
+    <Suspense fallback={<ViewLoader />}>
+      <Auth lang={lang} signInAsMember={signInAsMember} />
+    </Suspense>
+  );
 
   // Enforce Portal Active / Suspended / Subscription Expiry Lock Screen
   const isPortalExempt = profile?.role === 'super_admin' || profile?.role === 'manager' || !!madrasah?.is_super_admin;
@@ -519,7 +528,9 @@ const App: React.FC = () => {
           Environment variables missing! Please add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in Vercel settings.
         </div>
       )}
-      {renderView()}
+      <Suspense fallback={<ViewLoader />}>
+        {renderView()}
+      </Suspense>
       
       {/* Status Modal - PORTALED */}
       {statusModal.show && createPortal(

@@ -3,6 +3,7 @@ import fetch from 'node-fetch';
 import FormData from 'form-data';
 import { Buffer } from 'node:buffer';
 import { getSupabaseAdmin } from '../lib/supabase-admin.js';
+import { applySafeCors } from '../lib/cors.js';
 
 const AWAJ_BASE_URL = 'https://api.awajdigital.com/api';
 const AWAJ_ORIGIN = 'https://api.awajdigital.com';
@@ -141,6 +142,11 @@ const parseSafeJson = async (response: any) => {
 };
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
+  applySafeCors(req, res, 'GET,POST,DELETE,OPTIONS');
+  if (req.method === 'OPTIONS') {
+    return res.status(200).end();
+  }
+
   const url = new URL(req.url || '', `http://${req.headers.host || 'localhost'}`);
   const pathname = url.pathname;
   const parts = pathname.split('/').filter(Boolean);

@@ -237,17 +237,22 @@ export default defineConfig(({ mode }) => {
         'import.meta.env.VITE_SUPABASE_ANON_KEY': JSON.stringify(env.SUPABASE_ANON_KEY || env.VITE_SUPABASE_ANON_KEY)
       },
       build: {
-        chunkSizeWarningLimit: 600,
+        chunkSizeWarningLimit: 500,
         rollupOptions: {
           output: {
             manualChunks(id) {
               if (id.includes('node_modules')) {
+                if (id.includes('/react/') || id.includes('/react-dom/') || id.includes('/scheduler/') || id.includes('react-router')) return 'vendor-react';
                 if (id.includes('jspdf')) return 'vendor-jspdf';
                 if (id.includes('html2canvas')) return 'vendor-html2canvas';
+                if (id.includes('html-to-image')) return 'vendor-html-to-image';
                 if (id.includes('recharts') || id.includes('d3-')) return 'vendor-recharts';
                 if (id.includes('xlsx')) return 'vendor-xlsx';
                 if (id.includes('@supabase')) return 'vendor-supabase';
                 if (id.includes('lucide-react')) return 'vendor-icons';
+                if (id.includes('motion') || id.includes('framer-motion')) return 'vendor-motion';
+                if (id.includes('dexie')) return 'vendor-dexie';
+                if (id.includes('date-fns')) return 'vendor-datefns';
               }
             }
           }

@@ -84,64 +84,6 @@ export const useAuth = () => {
         }
       }
 
-      // Fallback 2: Check localStorage super_admin_managers_list
-      if (!profileData && userEmail) {
-        try {
-          const rawLocal = localStorage.getItem('super_admin_managers_list');
-          if (rawLocal) {
-            const list = JSON.parse(rawLocal);
-            const match = list.find((m: any) => m.email?.toLowerCase() === userEmail);
-            if (match) {
-              profileData = {
-                id: userId,
-                institution_id: 'super_admin',
-                full_name: match.full_name || 'System Manager',
-                email: userEmail,
-                role: 'manager',
-                is_active: true,
-                permissions: match.permissions || {}
-              };
-              supabase.from('profiles').upsert(profileData).then();
-            }
-          }
-        } catch {
-          // ignore
-        }
-      }
-
-      // Fallback 3: Check auth session metadata or email for manager role
-      if (!profileData) {
-        try {
-          const currSession = (await supabase.auth.getSession()).data.session;
-          if (currSession?.user) {
-            const meta = currSession.user.user_metadata || {};
-            if (meta.role === 'manager' || meta.institution_id === 'super_admin' || (userEmail && (userEmail.includes('manager') || userEmail.includes('mgr')))) {
-              profileData = {
-                id: userId,
-                institution_id: 'super_admin',
-                full_name: meta.full_name || (userEmail ? userEmail.split('@')[0] : 'System Manager'),
-                email: userEmail || currSession.user.email,
-                role: 'manager',
-                is_active: true,
-                permissions: meta.permissions || {
-                  can_view_dashboard: true,
-                  can_manage_committees: true,
-                  can_approve_payments: true,
-                  can_send_sms: true,
-                  can_access_voice_service: false,
-                  can_manage_rates: false,
-                  can_manage_tutorials: true,
-                  can_manage_managers: false
-                }
-              };
-              supabase.from('profiles').upsert(profileData).then();
-            }
-          }
-        } catch (e) {
-          console.warn("Session metadata fallback check warning:", e);
-        }
-      }
-
       console.log("Profile data response:", profileData);
 
       if (profileData) {
@@ -568,7 +510,7 @@ export const useAuth = () => {
                 // Update local storage too
                 localStorage.setItem('executive_session', JSON.stringify(activeExec));
 
-                // Fetch madrasah data with try-catch resilience
+                // Fetch madrasah data with try-catch & offline cache resilience
                 if (isValidUUID(activeExec.institution_id)) {
                   try {
                     const { data: institutionData } = await supabase
@@ -579,9 +521,19 @@ export const useAuth = () => {
                       
                     if (institutionData) {
                       setMadrasah(institutionData);
+                      OfflineService.setCache('profile', institutionData);
+                    } else {
+                      const cachedInst = OfflineService.getCache('profile');
+                      if (cachedInst && cachedInst.id === activeExec.institution_id) {
+                        setMadrasah(cachedInst);
+                      }
                     }
                   } catch (mErr) {
                     console.warn("Failed to fetch institutionData for executive:", mErr);
+                    const cachedInst = OfflineService.getCache('profile');
+                    if (cachedInst && cachedInst.id === activeExec.institution_id) {
+                      setMadrasah(cachedInst);
+                    }
                   }
                 }
                 
@@ -695,7 +647,7 @@ export const useAuth = () => {
                 // Update local storage too
                 localStorage.setItem('executive_session', JSON.stringify(activeExec));
                 
-                // Fetch madrasah data with try-catch resilience
+                // Fetch madrasah data with try-catch & offline cache resilience
                 if (isValidUUID(activeExec.institution_id)) {
                   try {
                     const { data: institutionData } = await supabase
@@ -706,9 +658,19 @@ export const useAuth = () => {
                       
                     if (institutionData) {
                       setMadrasah(institutionData);
+                      OfflineService.setCache('profile', institutionData);
+                    } else {
+                      const cachedInst = OfflineService.getCache('profile');
+                      if (cachedInst && cachedInst.id === activeExec.institution_id) {
+                        setMadrasah(cachedInst);
+                      }
                     }
                   } catch (mErr) {
                     console.warn("Failed to fetch institutionData for executive in else:", mErr);
+                    const cachedInst = OfflineService.getCache('profile');
+                    if (cachedInst && cachedInst.id === activeExec.institution_id) {
+                      setMadrasah(cachedInst);
+                    }
                   }
                 }
               } else {

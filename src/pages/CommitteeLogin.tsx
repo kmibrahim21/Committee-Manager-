@@ -7,6 +7,7 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import { Language, Institution } from 'types';
 import { t } from 'translations';
+import { OfflineService } from 'services/OfflineService';
 
 interface CommitteeLoginProps {
   lang: Language;
@@ -54,6 +55,9 @@ const CommitteeLogin: React.FC<CommitteeLoginProps> = ({ lang, madrasah, onBack,
       };
       localStorage.setItem('executive_session', JSON.stringify(normalizedSession));
       localStorage.setItem('committee_session', JSON.stringify(normalizedSession));
+      if (data.institution) {
+        OfflineService.setCache('profile', data.institution);
+      }
 
       onLoginSuccess(normalizedSession);
     } catch (err: any) {

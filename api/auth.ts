@@ -4,6 +4,7 @@ import crypto from 'crypto';
 import https from 'node:https';
 import fetch from 'node-fetch';
 import { getSupabaseAdmin } from '../lib/supabase-admin.js';
+import { applySafeCors } from '../lib/cors.js';
 
 const MRAM_BASE_URL = 'https://msg.mram.com.bd';
 const REVE_BASE_URL = 'https://smpp.revesms.com:7790/sendtext';
@@ -426,13 +427,7 @@ async function sendOtpSMS(
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  res.setHeader('Access-Control-Allow-Credentials', 'true');
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'POST,OPTIONS');
-  res.setHeader(
-    'Access-Control-Allow-Headers',
-    'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version, Authorization'
-  );
+  applySafeCors(req, res, 'POST,OPTIONS');
 
   if (req.method === 'OPTIONS') {
     return res.status(200).end();

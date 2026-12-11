@@ -1,4 +1,5 @@
 import { getSupabaseAdmin } from '../lib/supabase-admin.js';
+import { applySafeCors } from '../lib/cors.js';
 import * as crypto from 'crypto';
 
 function hashPin(rawPin: string): string {
@@ -84,6 +85,11 @@ async function verifyExecutiveCaller(
 }
 
 export default async function handler(req: any, res: any) {
+  applySafeCors(req, res, 'GET,POST,PUT,DELETE,OPTIONS');
+  if (req.method === 'OPTIONS') {
+    return res.status(200).end();
+  }
+
   const url = new URL(req.url || '', `http://${req.headers.host || 'localhost'}`);
   let pathname = url.pathname;
   if (pathname.endsWith('/')) pathname = pathname.slice(0, -1);
@@ -174,6 +180,18 @@ export default async function handler(req: any, res: any) {
         }
       }
 
+      let safeInstitution: any = null;
+      if (executiveData.institution_id) {
+        const { data: instRow } = await supabase
+          .from('institutions')
+          .select('id, name, phone, email, address, logo_url, institution_type, theme, config_json, is_active, status, subscription_end, member_portal_config, balance, sms_balance, created_at')
+          .eq('id', executiveData.institution_id)
+          .maybeSingle();
+        if (instRow) {
+          safeInstitution = instRow;
+        }
+      }
+
       return res.status(200).json({
         user: {
           id: executiveData.id,
@@ -186,7 +204,8 @@ export default async function handler(req: any, res: any) {
           photo_url: executiveData.photo_url,
           permissions: parsedPermissions,
           supabase_email: executiveData.supabase_email || `${executiveData.phone}@committee.com`
-        }
+        },
+        institution: safeInstitution
       });
     }
 

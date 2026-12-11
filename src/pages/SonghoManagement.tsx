@@ -207,11 +207,23 @@ const SonghoManagement: React.FC<Props> = ({
     const printWindow = window.open('', '_blank');
     if (!printWindow) return;
 
+    const escapeHtml = (val: unknown) =>
+      String(val ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+
+    const safeTitle = escapeHtml(title);
+    const safeOrgName = escapeHtml(madrasah?.name || 'সংঘ');
+    const safeContent = escapeHtml(content);
+
     printWindow.document.write(`
       <!DOCTYPE html>
       <html>
         <head>
-          <title>${title} - ${madrasah?.name || 'সংঘ'}</title>
+          <title>${safeTitle} - ${safeOrgName}</title>
           <style>
             body { font-family: 'SolaimanLipi', 'SutonnyMJ', 'Noto Sans Bengali', Arial, sans-serif; padding: 40px; color: #1e293b; line-height: 1.8; }
             .header { text-align: center; border-bottom: 2px solid #0fb5ab; padding-bottom: 15px; margin-bottom: 30px; }
@@ -225,11 +237,11 @@ const SonghoManagement: React.FC<Props> = ({
         </head>
         <body>
           <div class="header">
-            <h1 class="org-name">${madrasah?.name || 'সংঘের নাম'}</h1>
-            <div class="doc-title">${title}</div>
-            <div style="font-size: 12px; color: #64748b; margin-top: 4px;">তারিখ: ${new Date().toLocaleDateString('bn-BD')}</div>
+            <h1 class="org-name">${safeOrgName}</h1>
+            <div class="doc-title">${safeTitle}</div>
+            <div style="font-size: 12px; color: #64748b; margin-top: 4px;">তারিখ: ${escapeHtml(new Date().toLocaleDateString('bn-BD'))}</div>
           </div>
-          <div class="content">${content}</div>
+          <div class="content">${safeContent}</div>
           <div class="footer">
             <div class="sign-box">
               <div class="sign-line">সমন্বয়কারী / দায়িত্বপ্রাপ্ত কর্মকর্তা</div>

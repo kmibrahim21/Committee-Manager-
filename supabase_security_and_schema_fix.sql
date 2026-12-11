@@ -113,6 +113,8 @@ BEGIN
 END;
 $$;
 
+DROP FUNCTION IF EXISTS public.drop_policy_if_exists(text, text);
+
 CREATE OR REPLACE FUNCTION public.drop_policy_if_exists(policy_name text, table_name text)
 RETURNS void
 LANGUAGE plpgsql
@@ -181,6 +183,9 @@ DECLARE
     'meetings',
     'meeting_attendance',
     'attendance',
+    'subscriptions',
+    'subscription_structures',
+    'fees',
     'fee_structures',
     'member_dues',
     'student_fees',
@@ -206,6 +211,8 @@ DECLARE
     'exams',
     'exam_subjects',
     'exam_marks',
+    'calendar_events',
+    'events',
     'notices',
     'polls'
   ];
@@ -451,11 +458,9 @@ BEGIN
       EXECUTE format('DROP POLICY IF EXISTS %I ON public.system_settings;', pol.policyname);
     END LOOP;
 
-    CREATE POLICY "Authenticated read system_settings" ON public.system_settings
-      FOR SELECT TO authenticated
-      USING (true);
-
-    CREATE POLICY "Super admin write system_settings" ON public.system_settings
+    -- Restrict raw system_settings (which holds gateway API keys) strictly to Super Admins.
+    -- Regular authenticated users read pricing/payment numbers via get_public_payment_settings().
+    CREATE POLICY "Super admin access system_settings" ON public.system_settings
       FOR ALL TO authenticated
       USING (public.is_super_admin())
       WITH CHECK (public.is_super_admin());
@@ -487,6 +492,78 @@ BEGIN
       WITH CHECK (public.is_super_admin());
   END IF;
 END $$;
+
+-- 4G. Trigger guards preventing client-side privilege or balance escalation on profiles & institutions
+CREATE OR REPLACE FUNCTION public.protect_privileged_profile_columns()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  IF current_setting('role', true) = 'service_role' OR pg_trigger_depth() > 1 THEN
+    RETURN NEW;
+  END IF;
+
+  IF NOT public.is_super_admin() THEN
+    IF TG_OP = 'INSERT' THEN
+      IF NEW.role IN ('super_admin', 'manager') THEN
+        RAISE EXCEPTION 'Forbidden: Cannot self-assign privileged role';
+      END IF;
+    ELSIF TG_OP = 'UPDATE' THEN
+      IF NEW.role IS DISTINCT FROM OLD.role AND NEW.role IN ('super_admin', 'manager') THEN
+        RAISE EXCEPTION 'Forbidden: Cannot escalate profile role';
+      END IF;
+      IF NEW.institution_id IS DISTINCT FROM OLD.institution_id THEN
+        RAISE EXCEPTION 'Forbidden: Cannot reassign institution_id';
+      END IF;
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_protect_privileged_profile_columns ON public.profiles;
+CREATE TRIGGER trg_protect_privileged_profile_columns
+  BEFORE INSERT OR UPDATE ON public.profiles
+  FOR EACH ROW EXECUTE FUNCTION public.protect_privileged_profile_columns();
+
+CREATE OR REPLACE FUNCTION public.protect_privileged_institution_columns()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  IF current_setting('role', true) = 'service_role' OR pg_trigger_depth() > 1 THEN
+    RETURN NEW;
+  END IF;
+
+  IF NOT public.is_super_admin() THEN
+    IF TG_OP = 'INSERT' THEN
+      NEW.is_super_admin := false;
+      NEW.balance := 0;
+      NEW.sms_balance := 0;
+    ELSIF TG_OP = 'UPDATE' THEN
+      IF NEW.is_super_admin IS DISTINCT FROM OLD.is_super_admin THEN
+        RAISE EXCEPTION 'Forbidden: Cannot modify is_super_admin';
+      END IF;
+      IF COALESCE(NEW.balance, 0) > COALESCE(OLD.balance, 0)
+         OR COALESCE(NEW.sms_balance, 0) > COALESCE(OLD.sms_balance, 0) THEN
+        RAISE EXCEPTION 'Forbidden: Cannot increase balance directly';
+      END IF;
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_protect_privileged_institution_columns ON public.institutions;
+CREATE TRIGGER trg_protect_privileged_institution_columns
+  BEFORE INSERT OR UPDATE ON public.institutions
+  FOR EACH ROW EXECUTE FUNCTION public.protect_privileged_institution_columns();
 
 -- ============================================================================
 -- 5. LOCK DOWN SECURITY DEFINER RPCs & SET search_path = ''
@@ -568,6 +645,8 @@ END;
 $$;
 
 -- 5.2 bootstrap_super_admin (Restricted strictly to existing super_admins)
+DROP FUNCTION IF EXISTS public.bootstrap_super_admin(uuid, text);
+
 CREATE OR REPLACE FUNCTION public.bootstrap_super_admin(p_user_id uuid, p_email text)
 RETURNS void
 LANGUAGE plpgsql
@@ -591,9 +670,11 @@ BEGIN
 END;
 $$;
 
--- 5.3 delete_user_by_admin
-CREATE OR REPLACE FUNCTION public.delete_user_by_admin(target_user_id uuid)
-RETURNS void
+-- 5.3 delete_user_by_admin (Matches client caller p_user_id & boolean return)
+DROP FUNCTION IF EXISTS public.delete_user_by_admin(uuid);
+
+CREATE OR REPLACE FUNCTION public.delete_user_by_admin(p_user_id uuid)
+RETURNS boolean
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = ''
@@ -603,15 +684,18 @@ BEGIN
     RAISE EXCEPTION 'Forbidden';
   END IF;
 
-  DELETE FROM public.profiles WHERE id = target_user_id OR institution_id = target_user_id;
-  DELETE FROM public.institutions WHERE id = target_user_id;
-  DELETE FROM auth.users WHERE id = target_user_id;
+  DELETE FROM public.profiles WHERE id = p_user_id OR institution_id = p_user_id;
+  DELETE FROM public.institutions WHERE id = p_user_id;
+  DELETE FROM auth.users WHERE id = p_user_id;
+  RETURN true;
 END;
 $$;
 
--- 5.4 update_user_by_admin
-CREATE OR REPLACE FUNCTION public.update_user_by_admin(target_user_id uuid, new_password text)
-RETURNS void
+-- 5.4 update_user_by_admin (Matches callers p_user_id, p_password & boolean return)
+DROP FUNCTION IF EXISTS public.update_user_by_admin(uuid, text);
+
+CREATE OR REPLACE FUNCTION public.update_user_by_admin(p_user_id uuid, p_password text)
+RETURNS boolean
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = ''
@@ -621,23 +705,27 @@ BEGIN
     RAISE EXCEPTION 'Forbidden';
   END IF;
 
-  IF new_password IS NULL OR length(trim(new_password)) < 6 THEN
+  IF p_password IS NULL OR length(trim(p_password)) < 6 THEN
     RAISE EXCEPTION 'Password must be at least 6 characters';
   END IF;
 
   UPDATE auth.users
   SET
-    encrypted_password = extensions.crypt(new_password, extensions.gen_salt('bf')),
+    encrypted_password = extensions.crypt(trim(p_password), extensions.gen_salt('bf')),
     updated_at = now()
-  WHERE id = target_user_id;
+  WHERE id = p_user_id;
+
+  RETURN FOUND;
 END;
 $$;
 
--- 5.5 create_user_by_admin
+-- 5.5 create_user_by_admin (Matches caller p_email, p_password, p_user_data)
+DROP FUNCTION IF EXISTS public.create_user_by_admin(text, text, jsonb);
+
 CREATE OR REPLACE FUNCTION public.create_user_by_admin(
-  email text,
-  password text,
-  user_metadata jsonb DEFAULT '{}'::jsonb
+  p_email text,
+  p_password text,
+  p_user_data jsonb DEFAULT '{}'::jsonb
 )
 RETURNS uuid
 LANGUAGE plpgsql
@@ -649,6 +737,10 @@ DECLARE
 BEGIN
   IF NOT public.is_super_admin() THEN
     RAISE EXCEPTION 'Forbidden';
+  END IF;
+
+  IF p_email IS NULL OR length(trim(p_email)) = 0 OR p_password IS NULL OR length(trim(p_password)) < 6 THEN
+    RAISE EXCEPTION 'Valid email and password (min 6 chars) are required';
   END IF;
 
   new_id := gen_random_uuid();
@@ -671,11 +763,11 @@ BEGIN
     new_id,
     'authenticated',
     'authenticated',
-    email,
-    extensions.crypt(password, extensions.gen_salt('bf')),
+    trim(p_email),
+    extensions.crypt(trim(p_password), extensions.gen_salt('bf')),
     now(),
     '{"provider": "email", "providers": ["email"]}'::jsonb,
-    COALESCE(user_metadata, '{}'::jsonb),
+    COALESCE(p_user_data, '{}'::jsonb),
     now(),
     now()
   );
@@ -696,27 +788,50 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
+  stock_id uuid;
   current_stock INT;
+  tx_status TEXT;
 BEGIN
   IF NOT public.is_super_admin() THEN
     RAISE EXCEPTION 'Forbidden';
   END IF;
 
-  SELECT remaining_sms INTO current_stock FROM public.admin_sms_stock LIMIT 1;
+  IF sms_to_give IS NULL OR sms_to_give <= 0 THEN
+    RETURN json_build_object('success', false, 'error', 'সঠিক SMS সংখ্যা প্রদান করুন');
+  END IF;
+
+  SELECT status INTO tx_status
+  FROM public.transactions
+  WHERE id = t_id AND institution_id = m_id
+  FOR UPDATE;
+
+  IF tx_status IS NULL THEN
+    RETURN json_build_object('success', false, 'error', 'ট্রানজ্যাকশন পাওয়া যায়নি');
+  END IF;
+
+  IF tx_status = 'approved' THEN
+    RETURN json_build_object('success', false, 'error', 'এই পেমেন্ট ইতিমধ্যে অনুমোদিত হয়েছে');
+  END IF;
+
+  SELECT id, remaining_sms INTO stock_id, current_stock
+  FROM public.admin_sms_stock
+  LIMIT 1
+  FOR UPDATE;
 
   IF current_stock IS NULL OR current_stock < sms_to_give THEN
     RETURN json_build_object('success', false, 'error', 'অ্যাডমিন স্টকে পর্যাপ্ত এসএমএস নেই!');
   END IF;
 
   UPDATE public.admin_sms_stock
-  SET remaining_sms = remaining_sms - sms_to_give, updated_at = NOW();
+  SET remaining_sms = remaining_sms - sms_to_give, updated_at = NOW()
+  WHERE id = stock_id;
 
   UPDATE public.institutions
   SET sms_balance = COALESCE(sms_balance, 0) + sms_to_give
   WHERE id = m_id;
 
   UPDATE public.transactions
-  SET status = 'approved'
+  SET status = 'approved', sms_count = sms_to_give
   WHERE id = t_id AND institution_id = m_id;
 
   RETURN json_build_object('success', true);
@@ -829,55 +944,75 @@ BEGIN
 END;
 $$;
 
--- 5.9 get_attendance_report & get_monthly_dues_report
+-- 5.9 get_attendance_report & get_monthly_dues_report (Preserving caller signatures & adding tenant checks)
+DROP FUNCTION IF EXISTS public.get_attendance_report(uuid, date, date);
+
 CREATE OR REPLACE FUNCTION public.get_attendance_report(
-  p_institution_id uuid,
+  p_class_id uuid,
   p_start_date date,
   p_end_date date
 )
 RETURNS TABLE (
-  member_id uuid,
-  member_name text,
-  total_meetings bigint,
-  present_count bigint,
-  absent_count bigint
+  student_id uuid,
+  name text,
+  roll text,
+  member_id_number text,
+  total_days bigint,
+  present_days bigint,
+  absent_days bigint,
+  late_days bigint,
+  half_days bigint
 )
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = ''
 AS $$
+DECLARE
+  v_inst_id uuid;
 BEGIN
-  IF NOT public.user_belongs_to_institution(p_institution_id) THEN
+  SELECT d.institution_id INTO v_inst_id
+  FROM public.departments d
+  WHERE d.id = p_class_id;
+
+  IF v_inst_id IS NOT NULL AND NOT public.user_belongs_to_institution(v_inst_id) THEN
     RAISE EXCEPTION 'Forbidden';
   END IF;
 
   RETURN QUERY
   SELECT
-    m.id AS member_id,
-    m.member_name,
-    COUNT(ma.id) AS total_meetings,
-    COUNT(ma.id) FILTER (WHERE ma.status = 'present') AS present_count,
-    COUNT(ma.id) FILTER (WHERE ma.status = 'absent') AS absent_count
+    m.id AS student_id,
+    m.name::TEXT,
+    COALESCE(m.member_id_number, m.roll)::TEXT AS roll,
+    m.member_id_number::TEXT AS member_id_number,
+    COUNT(a.id)::BIGINT AS total_days,
+    COUNT(a.id) FILTER (WHERE a.status = 'present')::BIGINT AS present_days,
+    COUNT(a.id) FILTER (WHERE a.status = 'absent')::BIGINT AS absent_days,
+    COUNT(a.id) FILTER (WHERE a.status = 'late')::BIGINT AS late_days,
+    COUNT(a.id) FILTER (WHERE a.status = 'half_day')::BIGINT AS half_days
   FROM public.members m
-  LEFT JOIN public.meeting_attendance ma ON ma.member_id = m.id
-  LEFT JOIN public.meetings mt ON mt.id = ma.meeting_id
-    AND mt.meeting_date BETWEEN p_start_date AND p_end_date
-  WHERE m.institution_id = p_institution_id
-  GROUP BY m.id, m.member_name;
+  LEFT JOIN public.attendance a ON m.id = a.member_id
+    AND a.date >= p_start_date
+    AND a.date <= p_end_date
+  WHERE m.department_id = p_class_id
+  GROUP BY m.id, m.name, m.roll, m.member_id_number
+  ORDER BY COALESCE(m.member_id_number, m.roll) ASC, m.name ASC;
 END;
 $$;
 
+DROP FUNCTION IF EXISTS public.get_monthly_dues_report(uuid, uuid, text);
+
 CREATE OR REPLACE FUNCTION public.get_monthly_dues_report(
   p_institution_id uuid,
-  p_department_id uuid,
-  p_month text
+  p_class_id uuid DEFAULT NULL,
+  p_month text DEFAULT NULL
 )
 RETURNS TABLE (
-  member_id uuid,
-  member_name text,
-  amount_due numeric,
-  amount_paid numeric,
-  status text
+  student_id uuid,
+  student_name text,
+  student_roll text,
+  member_id_number text,
+  department_id uuid,
+  department_name text
 )
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -890,16 +1025,62 @@ BEGIN
 
   RETURN QUERY
   SELECT
-    m.id AS member_id,
-    m.member_name,
-    COALESCE(md.amount, 0) AS amount_due,
-    COALESCE(md.paid_amount, 0) AS amount_paid,
-    COALESCE(md.status, 'unpaid') AS status
+    m.id::UUID AS student_id,
+    m.name::TEXT AS student_name,
+    COALESCE(m.member_id_number, m.roll, '-')::TEXT AS student_roll,
+    m.member_id_number::TEXT AS member_id_number,
+    m.department_id::UUID AS department_id,
+    d.name::TEXT AS department_name
   FROM public.members m
-  LEFT JOIN public.member_dues md
-    ON md.member_id = m.id AND md.month = p_month
+  LEFT JOIN public.departments d ON m.department_id = d.id
   WHERE m.institution_id = p_institution_id
-    AND (p_department_id IS NULL OR m.department_id = p_department_id);
+    AND (p_class_id IS NULL OR m.department_id = p_class_id)
+  ORDER BY d.sort_order ASC, COALESCE(m.member_id_number, m.roll) ASC, m.name ASC;
+END;
+$$;
+
+-- 5.9b Safe public payment & rate settings RPC (never returns private SMS API keys)
+DROP FUNCTION IF EXISTS public.get_public_payment_settings();
+
+CREATE OR REPLACE FUNCTION public.get_public_payment_settings()
+RETURNS TABLE (
+  bkash_number text,
+  nagad_number text,
+  rocket_number text,
+  sms_rate numeric,
+  non_masking_rate numeric,
+  masking_rate numeric,
+  default_sms_type text,
+  voice_rate numeric
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  RETURN QUERY
+  SELECT
+    s.bkash_number::text,
+    s.nagad_number::text,
+    s.rocket_number::text,
+    COALESCE(s.sms_rate, 0.35)::numeric AS sms_rate,
+    COALESCE(
+      NULLIF((s.sms_provider_config->>'non_masking_rate')::numeric, 0),
+      s.sms_rate,
+      0.35
+    )::numeric AS non_masking_rate,
+    COALESCE(
+      NULLIF((s.sms_provider_config->>'masking_rate')::numeric, 0),
+      0.55
+    )::numeric AS masking_rate,
+    COALESCE(
+      NULLIF(s.sms_provider_config->>'default_type', ''),
+      'non_masking'
+    )::text AS default_sms_type,
+    COALESCE(s.voice_rate, 0.50)::numeric AS voice_rate
+  FROM public.system_settings s
+  ORDER BY s.id ASC
+  LIMIT 1;
 END;
 $$;
 
@@ -938,6 +1119,7 @@ BEGIN
         'send_bulk_sms_rpc',
         'get_attendance_report',
         'get_monthly_dues_report',
+        'get_public_payment_settings',
         'drop_policy_if_exists'
       )
   LOOP

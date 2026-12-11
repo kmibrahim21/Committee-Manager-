@@ -7,6 +7,7 @@ import { Language } from 'types';
 import { t } from 'translations';
 import { isValidUUID } from 'utils/validation';
 import { useOfflineStatus } from '../hooks/useOffline';
+import { OfflineService } from 'services/OfflineService';
 
 interface AuthProps {
   lang: Language;
@@ -23,6 +24,8 @@ const Auth: React.FC<AuthProps> = ({ lang, signInAsMember }) => {
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [phone, setPhone] = useState('');
+  const [execPin, setExecPin] = useState('');
+  const [showExecPin, setShowExecPin] = useState(false);
   const [memberId, setMemberId] = useState('');
   const [loginType, setLoginType] = useState<'admin' | 'executive' | 'member'>('admin');
   const [loading, setLoading] = useState(false);
@@ -74,18 +77,6 @@ const Auth: React.FC<AuthProps> = ({ lang, signInAsMember }) => {
       });
       if (signInError) throw signInError;
       if (data.user) {
-        const userEmail = email.trim().toLowerCase();
-        if (userEmail === 'thedevomix@gmail.com' || userEmail === 'kmibrahim@gmail.com' || userEmail === 'ibrahimkhan269596@gmail.com') {
-          try {
-            await supabase.rpc('bootstrap_super_admin', {
-              p_uid: data.user.id,
-              p_email: data.user.email
-            });
-          } catch (bootstrapErr) {
-            console.error('Bootstrap error:', bootstrapErr);
-          }
-        }
-
         offlineApi.removeCache('profile');
         if (isValidUUID(data.user.id)) {
           const { data: profile } = await supabase.from('institutions').select('name').eq('id', data.user.id).maybeSingle();
@@ -274,31 +265,44 @@ const Auth: React.FC<AuthProps> = ({ lang, signInAsMember }) => {
     setError('');
     
     try {
-      // Login by phone only as per user request to remove PIN
-      const { data, error: fetchError } = await supabase
-        .from('executives')
-        .select('*')
-        .eq('phone', phone.trim())
-        .eq('is_active', true)
-        .maybeSingle();
-
-      if (fetchError) throw fetchError;
-      
-      if (data) {
-        const sessionData = {
-          ...data,
-          id: data.id,
-          institution_id: data.institution_id || data.institute_id,
-          name: data.name || data.teacher_name,
-          permissions: typeof data.permissions === 'string' ? JSON.parse(data.permissions) : (data.permissions || {}),
-          role: 'executive'
-        };
-        localStorage.setItem('executive_session', JSON.stringify(sessionData));
-        localStorage.setItem('committee_session', JSON.stringify(sessionData));
-        window.location.reload();
-      } else {
-        setError(lang === 'bn' ? 'ভুল ফোন নম্বর' : 'Invalid phone number');
+      const cleanedPhone = toEnDigits(phone).trim();
+      const cleanedPin = execPin.trim();
+      if (!cleanedPhone || !cleanedPin) {
+        setError(lang === 'bn' ? 'মোবাইল নম্বর এবং পিন (PIN) দিন' : 'Please enter phone number and PIN');
+        return;
       }
+
+      const response = await fetch('/api/executives/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mobile: cleanedPhone, password: cleanedPin })
+      });
+
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok || !data?.user) {
+        setError(lang === 'bn' ? 'ভুল ফোন নম্বর অথবা পিন (PIN)' : (data?.error || 'Invalid mobile number or PIN'));
+        return;
+      }
+
+      const userObj = data.user;
+      const sessionData = {
+        id: userObj.id,
+        institution_id: userObj.institution_id || userObj.institute_id,
+        name: userObj.name,
+        phone: userObj.phone,
+        designation: userObj.designation,
+        photo_url: userObj.photo_url,
+        permissions: typeof userObj.permissions === 'string' ? JSON.parse(userObj.permissions) : (userObj.permissions || {}),
+        is_active: true,
+        role: 'executive'
+      };
+      localStorage.setItem('executive_session', JSON.stringify(sessionData));
+      localStorage.setItem('committee_session', JSON.stringify(sessionData));
+      if (data.institution) {
+        OfflineService.setCache('profile', data.institution);
+      }
+      window.location.reload();
     } catch (err: any) {
       console.error('Executive login error:', err);
       setError(lang === 'bn' ? 'লগইন করতে সমস্যা হচ্ছে' : 'Error logging in');
@@ -838,6 +842,27 @@ const Auth: React.FC<AuthProps> = ({ lang, signInAsMember }) => {
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                   />
+                </div>
+                <div className="group relative">
+                  <Lock className="absolute left-5 top-1/2 -translate-y-1/2 text-slate-500 group-focus-within:text-[#42f5e9] transition-colors" size={20} />
+                  <input
+                    type={showExecPin ? 'text' : 'password'}
+                    required
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    placeholder={lang === 'bn' ? 'লগইন পিন (PIN)' : 'Login PIN'}
+                    className="w-full pl-14 pr-12 py-5 bg-white/5 border border-white/10 rounded-2xl outline-none text-white font-bold text-sm focus:border-[#42f5e9]/50 focus:bg-white/10 focus:ring-4 focus:ring-[#42f5e9]/10 transition-all placeholder:text-slate-600"
+                    value={execPin}
+                    onChange={(e) => setExecPin(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowExecPin(!showExecPin)}
+                    className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-[#42f5e9] transition-colors p-1.5 rounded-lg active:scale-95"
+                    title={showExecPin ? 'পিন লুকান' : 'পিন দেখুন'}
+                  >
+                    {showExecPin ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
                 </div>
               </div>
 

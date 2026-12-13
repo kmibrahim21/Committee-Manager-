@@ -75,9 +75,18 @@ const ACCOUNT_TYPE_DEFAULT_MODULES = (() => {
     });
     mapping[type.id] = typeModules;
   });
-  // Add NGO specifically as it's often used interchangeably with Organization
+  // Add legacy/interchangeable type aliases
   if (mapping['organization'] && !mapping['ngo']) {
     mapping['ngo'] = { ...mapping['organization'] };
+  }
+  if (mapping['sangha'] && !mapping['union']) {
+    mapping['union'] = { ...mapping['sangha'] };
+  }
+  if (mapping['board'] && !mapping['governing_board']) {
+    mapping['governing_board'] = { ...mapping['board'] };
+  }
+  if (mapping['association'] && !mapping['somiti']) {
+    mapping['somiti'] = { ...mapping['association'] };
   }
   return mapping;
 })();
@@ -2501,7 +2510,11 @@ const AdminPanel: React.FC<AdminPanelProps> = ({ lang, currentView = 'list', dat
                                     const defaultMods = ACCOUNT_TYPE_DEFAULT_MODULES[type.id] || ACCOUNT_TYPE_DEFAULT_MODULES.committee;
                                     const nextMods: Record<string, boolean> = {};
                                     Object.keys(ALL_MODULE_META).forEach(k => {
-                                      nextMods[k] = Boolean(defaultMods[k]);
+                                      if (k === 'departments') {
+                                        nextMods[k] = true;
+                                      } else {
+                                        nextMods[k] = Boolean(defaultMods[k]);
+                                      }
                                     });
                                     setEditModules(nextMods);
                                   }}

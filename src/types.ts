@@ -13,7 +13,7 @@ export interface Institution {
   address?: string;
   phone?: string;
   logo_url?: string;
-  institution_type: 'committee' | 'association' | 'organization' | 'club' | 'foundation' | 'trust' | 'council' | 'union' | 'forum' | 'society' | 'federation' | 'governing_board' | 'ngo' | 'system' | 'madrasah' | 'school' | 'kindergarten' | 'nurani' | 'sangha';
+  institution_type: 'committee' | 'association' | 'organization' | 'club' | 'foundation' | 'trust' | 'council' | 'union' | 'forum' | 'society' | 'federation' | 'board' | 'governing_board' | 'ngo' | 'somiti' | 'system' | 'madrasah' | 'school' | 'kindergarten' | 'nurani' | 'sangha';
   config_json: {
     songho_activities?: string[];
     songho_config?: Record<string, any>;

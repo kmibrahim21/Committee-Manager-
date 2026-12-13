@@ -20,6 +20,7 @@ export const sortMadrasahClasses = (departments: any[]) => {
 
 interface ClassesProps {
   onClassClick: (cls: Department) => void;
+  onViewAllMembers?: () => void;
   lang: Language;
   madrasah: Institution | null;
   dataVersion: number;
@@ -28,7 +29,49 @@ interface ClassesProps {
   profile?: Profile | null;
 }
 
-const Departments: React.FC<ClassesProps> = ({ onClassClick, lang, madrasah, dataVersion, triggerRefresh, readOnly, profile }) => {
+const getDepartmentPlaceholder = (type: string | undefined, lang: Language): string => {
+  const normalized = type === 'ngo' ? 'organization' : type === 'somiti' ? 'association' : (type || 'committee');
+  const map: Record<string, { bn: string; en: string }> = {
+    committee: { bn: 'যেমন: কেন্দ্রীয় কমিটি / কার্যকরী পরিষদ', en: 'e.g. Central Committee / Executive Panel' },
+    association: { bn: 'যেমন: সঞ্চয় সমিতি / করযে হাসানা সমিতি', en: 'e.g. Savings Association / Qard Hasan Group' },
+    club: { bn: 'যেমন: সিনিয়র টিম / সাংস্কৃতিক বিভাগ', en: 'e.g. Senior Team / Cultural Division' },
+    organization: { bn: 'যেমন: প্রধান শাখা / আঞ্চলিক শাখা', en: 'e.g. Main Branch / Regional Branch' },
+    foundation: { bn: 'যেমন: শিক্ষা উইং / কল্যাণ শাখা', en: 'e.g. Education Wing / Welfare Branch' },
+    trust: { bn: 'যেমন: ওয়াকফ উইং / কল্যাণ শাখা', en: 'e.g. Endowment Wing / Welfare Branch' },
+    council: { bn: 'যেমন: নির্বাহী পরিষদ / উপদেষ্টা পরিষদ', en: 'e.g. Executive Council / Advisory Council' },
+    sangha: { bn: 'যেমন: ১ নং ওয়ার্ড ইউনিট / যুব শাখা', en: 'e.g. Ward 1 Unit / Youth Branch' },
+    union: { bn: 'যেমন: ১ নং ওয়ার্ড ইউনিট / কেন্দ্রীয় শাখা', en: 'e.g. Ward 1 Unit / Central Branch' },
+    board: { bn: 'যেমন: পরিচালনা বোর্ড / মূল ইনস্টিটিউট', en: 'e.g. Governing Board / Main Institute' },
+    governing_board: { bn: 'যেমন: পরিচালনা বোর্ড / মূল ইনস্টিটিউট', en: 'e.g. Governing Board / Main Institute' },
+    forum: { bn: 'যেমন: ঢাকা ফোরাম / ব্যবসায়ী ফোরাম', en: 'e.g. Dhaka Forum / Business Chapter' },
+    society: { bn: 'যেমন: কল্যাণ সোসাইটি / আবাসিক বিভাগ', en: 'e.g. Welfare Society / Residential Division' },
+    federation: { bn: 'যেমন: কেন্দ্রীয় ফেডারেশন / জেলা ইউনিট', en: 'e.g. Central Federation / District Unit' },
+  };
+  return (map[normalized] || map.committee)[lang];
+};
+
+const getDepartmentSubtitle = (type: string | undefined, lang: Language): string => {
+  const normalized = type === 'ngo' ? 'organization' : type === 'somiti' ? 'association' : (type || 'committee');
+  const map: Record<string, { bn: string; en: string }> = {
+    committee: { bn: 'কমিটির তথ্য', en: 'Committee Information' },
+    association: { bn: 'সমিতির তথ্য', en: 'Association Information' },
+    club: { bn: 'টিম/বিভাগের তথ্য', en: 'Team / Division Information' },
+    organization: { bn: 'শাখার তথ্য', en: 'Branch Information' },
+    foundation: { bn: 'উইং/শাখার তথ্য', en: 'Wing / Branch Information' },
+    trust: { bn: 'উইং/শাখার তথ্য', en: 'Wing / Branch Information' },
+    council: { bn: 'পরিষদের তথ্য', en: 'Council Information' },
+    sangha: { bn: 'ইউনিট/শাখার তথ্য', en: 'Unit / Branch Information' },
+    union: { bn: 'ইউনিট/শাখার তথ্য', en: 'Unit / Branch Information' },
+    board: { bn: 'বোর্ড/ইনস্টিটিউটের তথ্য', en: 'Board / Institute Information' },
+    governing_board: { bn: 'বোর্ড/ইনস্টিটিউটের তথ্য', en: 'Board / Institute Information' },
+    forum: { bn: 'ফোরামের তথ্য', en: 'Forum Information' },
+    society: { bn: 'সোসাইটি/বিভাগের তথ্য', en: 'Society / Division Information' },
+    federation: { bn: 'ফেডারেশন/ইউনিটের তথ্য', en: 'Federation / Unit Information' },
+  };
+  return (map[normalized] || map.committee)[lang];
+};
+
+const Departments: React.FC<ClassesProps> = ({ onClassClick, onViewAllMembers, lang, madrasah, dataVersion, triggerRefresh, readOnly, profile }) => {
   const parsedConfig = typeof madrasah?.config_json === 'string' ? (()=>{try{return JSON.parse(madrasah.config_json)}catch(e){return {}}})() : (madrasah?.config_json || {});
   const [departments, setClasses] = useState<(Department & { student_count?: number })[]>([]);
   const [loading, setLoading] = useState(true);
@@ -48,11 +91,14 @@ const Departments: React.FC<ClassesProps> = ({ onClassClick, lang, madrasah, dat
   }, [dataVersion, madrasah?.id]);
 
   const fetchClasses = async () => {
+    if (!madrasah?.id) return;
     setLoading(true);
-    const cached = offlineApi.getCache('departments');
+    const cacheKey = `departments_${madrasah.id}`;
+    const cached = offlineApi.getCache(cacheKey);
     if (cached) setClasses(sortMadrasahClasses(cached));
+    else setClasses([]);
 
-    if (navigator.onLine && madrasah) {
+    if (navigator.onLine) {
       try {
         const { data: classesData, error } = await supabase
           .from('departments')
@@ -74,7 +120,7 @@ const Departments: React.FC<ClassesProps> = ({ onClassClick, lang, madrasah, dat
           }));
           const sorted = sortMadrasahClasses(withCounts);
           setClasses(sorted);
-          offlineApi.setCache('departments', sorted);
+          offlineApi.setCache(cacheKey, sorted);
         }
       } catch (err) { console.error(err); } finally { setLoading(false); }
     } else { setLoading(false); }
@@ -92,7 +138,7 @@ const Departments: React.FC<ClassesProps> = ({ onClassClick, lang, madrasah, dat
             name: newClassName.trim(),
             sort_order: order,
              
-          }).eq('id', editingClass.id);
+          }).eq('id', editingClass.id).eq('institution_id', madrasah.id);
           if (error) throw error;
         } else {
           offlineApi.queueAction('departments', 'UPDATE', { 
@@ -110,26 +156,25 @@ const Departments: React.FC<ClassesProps> = ({ onClassClick, lang, madrasah, dat
         };
         if (navigator.onLine) {
           const { data: newDept, error } = await supabase.from('departments').insert(payload).select().single();
-          if (newDept) deptId = newDept.id; else alert('newDept is null after insert');
+          if (newDept) deptId = newDept.id;
           if (error) throw error;
         } else {
           offlineApi.queueAction('departments', 'INSERT', payload);
         }
       }
       
-      if (deptId && newAssociationType !== undefined) {
+      if (deptId && (madrasah.institution_type === 'association' || madrasah.institution_type === 'somiti') && newAssociationType !== undefined) {
         const currentConfig = parsedConfig;
-        const deptConfigs = currentConfig.departments_config || {};
+        const deptConfigs = { ...(currentConfig.departments_config || {}) };
         deptConfigs[deptId] = {
-          ...deptConfigs[deptId],
+          ...(deptConfigs[deptId] || {}),
           association_type: newAssociationType || null
         };
         const newConfig = { ...currentConfig, departments_config: deptConfigs };
         if (navigator.onLine) {
           const { error: configErr } = await supabase.from('institutions').update({ config_json: newConfig }).eq('id', madrasah.id);
-          if (configErr) alert('Config update error: ' + configErr.message);
-          // Mutate local state so UI reflects
-          madrasah.config_json = newConfig;
+          if (configErr) console.error('Config update error:', configErr.message);
+          else madrasah.config_json = newConfig;
         }
       }
 
@@ -145,7 +190,7 @@ const Departments: React.FC<ClassesProps> = ({ onClassClick, lang, madrasah, dat
   };
 
   const handleDeleteClass = async () => {
-    if (!showDeleteConfirm) return;
+    if (!showDeleteConfirm || !madrasah?.id) return;
     setModalLoading(true);
     try {
       if (navigator.onLine) {
@@ -154,27 +199,32 @@ const Departments: React.FC<ClassesProps> = ({ onClassClick, lang, madrasah, dat
         const { data: members } = await supabase
           .from('members')
           .select('id')
+          .eq('institution_id', madrasah.id)
           .eq('department_id', showDeleteConfirm.id);
           
         if (members && members.length > 0) {
           const memberIds = members.map(m => m.id);
-          // Clean up financial and attendance records for these members
-          // Delete ledger by matching the department name in the description string
+          // Clean up financial and attendance records for these members (strictly scoped to institution)
           await supabase.from('ledger')
             .delete()
+            .eq('institution_id', madrasah.id)
             .eq('category', 'Member Fee')
             .like('description', `%(${showDeleteConfirm.name} |%`);
           await supabase.from('fees').delete().in('member_id', memberIds);
           await supabase.from('attendance').delete().in('member_id', memberIds);
           // Delete the members
-          await supabase.from('members').delete().in('id', memberIds);
+          await supabase.from('members').delete().eq('institution_id', madrasah.id).in('id', memberIds);
         }
 
         // Clean up other potential restricting relationships
-        await supabase.from('voice_broadcasts').delete().eq('department_id', showDeleteConfirm.id);
-        await supabase.from('fee_structures').delete().eq('department_id', showDeleteConfirm.id);
+        await supabase.from('voice_broadcasts').delete().eq('institution_id', madrasah.id).eq('department_id', showDeleteConfirm.id);
+        await supabase.from('fee_structures').delete().eq('institution_id', madrasah.id).eq('department_id', showDeleteConfirm.id);
 
-        const { error } = await supabase.from('departments').delete().eq('id', showDeleteConfirm.id);
+        const { error } = await supabase
+          .from('departments')
+          .delete()
+          .eq('id', showDeleteConfirm.id)
+          .eq('institution_id', madrasah.id);
         if (error) {
           // Check for foreign key constraint violation (PostgreSQL error code 23503)
           if (error.code === '23503' || error.message?.includes('foreign key constraint')) {
@@ -193,56 +243,128 @@ const Departments: React.FC<ClassesProps> = ({ onClassClick, lang, madrasah, dat
     } catch (err: any) { alert(err.message); } finally { setModalLoading(false); }
   };
 
+  const openCreateModal = () => {
+    setNewClassName('');
+    setNewSortOrder('');
+    setNewAssociationType('');
+    setEditingClass(null);
+    setShowModal(true);
+  };
+
   return (
     <>
       <div className="space-y-6 animate-in slide-in-from-right-4 duration-500 pb-20">
 
-        <div className="flex items-center justify-between px-2">
-          <h1 className={`text-xl font-noto font-black ${isDark ? 'text-white' : 'text-[#0fb5ab]'}`}>{t('classes_title', lang, madrasah?.institution_type)}</h1>
-          {!readOnly && (
-            <button onClick={() => { setNewClassName(''); setNewSortOrder(''); setNewAssociationType(''); setEditingClass(null); setShowModal(true); }} className="bg-[#42f5e9] text-[#0fb5ab] px-5 py-3 rounded-2xl text-[12px] font-black flex items-center gap-2 active:scale-95 transition-all border border-[#42f5e9]/20 shadow-premium">
-              <Plus size={16} strokeWidth={4} /> {t('new_class', lang, madrasah?.institution_type)}
-            </button>
-          )}
+        <div className="flex flex-wrap items-center justify-between gap-3 px-2">
+          <h1 className={`text-xl font-noto font-black ${isDark ? 'text-white' : 'text-[#0fb5ab]'}`}>
+            {t('classes_title', lang, madrasah?.institution_type)}
+          </h1>
+          <div className="flex items-center gap-2 flex-wrap">
+            {onViewAllMembers && (
+              <button
+                type="button"
+                onClick={onViewAllMembers}
+                className={`px-4 py-3 rounded-2xl text-[12px] font-black font-noto flex items-center gap-2 active:scale-95 transition-all border shadow-sm ${
+                  isDark
+                    ? 'bg-slate-800 text-[#42f5e9] border-slate-700 hover:bg-slate-700'
+                    : 'bg-white text-[#0fb5ab] border-[#0fb5ab]/20 hover:bg-[#42f5e9]/10'
+                }`}
+              >
+                <Users size={15} strokeWidth={2.5} />
+                {lang === 'bn' ? 'সকল সদস্য' : 'All Members'}
+              </button>
+            )}
+            {!readOnly && (
+              <button
+                type="button"
+                onClick={openCreateModal}
+                className="bg-[#42f5e9] text-[#0fb5ab] px-5 py-3 rounded-2xl text-[12px] font-black font-noto flex items-center gap-2 active:scale-95 transition-all border border-[#42f5e9]/20 shadow-premium"
+              >
+                <Plus size={16} strokeWidth={4} /> {t('new_class', lang, madrasah?.institution_type)}
+              </button>
+            )}
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-4 lg:gap-6">
-          {departments.map(cls => (
-            <div key={cls.id} onClick={() => onClassClick(cls)} className={`${isDark ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-100'} p-4 sm:p-5 rounded-[2.2rem] border flex items-center justify-between active:scale-[0.98] transition-all group shadow-bubble relative overflow-hidden`}>
-              <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
-                <div className={`w-12 h-12 sm:w-14 sm:h-14 ${isDark ? 'bg-slate-700 text-[#0fb5ab] border-slate-600' : 'bg-[#42f5e9]/10 text-[#0fb5ab]'} rounded-2xl flex items-center justify-center shrink-0 border shadow-inner`}>
-                  <BookOpen size={20} className="sm:size-6" />
-                </div>
-                <div className="min-w-0 flex-1 pr-2">
-                  <div className="flex items-center gap-2">
-                    <h3 className={`font-black ${isDark ? 'text-white' : 'text-[#0fb5ab]'} text-[16px] sm:text-[18px] font-noto line-clamp-2 leading-tight tracking-tight break-words`}>
-                      {cls.name}
-                    </h3>
-                  </div>
-                  <div className="flex items-center gap-1.5 mt-1">
-                    <Users size={12} className={isDark ? 'text-[#0fb5ab]/60' : 'text-[#0fb5ab]/60'} />
-                    <p className={`text-[9px] font-black ${isDark ? 'text-slate-400' : 'text-slate-400'} uppercase tracking-[0.1em]`}>{cls.student_count || 0} {t('students_count', lang, madrasah?.institution_type)}</p>
-                  </div>
-                </div>
-              </div>
-              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                {!readOnly && (
-                  <>
-                    <button onClick={(e) => { e.stopPropagation(); setNewClassName(cls.name); setNewSortOrder(cls.sort_order?.toString() || ''); setNewAssociationType(parsedConfig?.departments_config?.[cls.id]?.association_type || ''); setEditingClass(cls); setShowModal(true); }} 
-                      className={`w-9 h-9 sm:w-10 sm:h-10 ${isDark ? 'bg-slate-700 text-[#0fb5ab] border-slate-600' : 'bg-[#42f5e9]/10 text-[#0fb5ab]'} rounded-xl flex items-center justify-center border active:scale-90 transition-all shadow-sm`}>
-                      <Edit3 size={14} className="sm:size-4" />
-                    </button>
-                    <button onClick={(e) => { e.stopPropagation(); setShowDeleteConfirm(cls); }} 
-                      className={`w-9 h-9 sm:w-10 sm:h-10 ${isDark ? 'bg-red-900/30 text-red-400 border-red-900/50' : 'bg-red-50 text-red-500'} rounded-xl flex items-center justify-center border active:scale-90 transition-all shadow-sm`}>
-                      <Trash2 size={14} className="sm:size-4" />
-                    </button>
-                  </>
-                )}
-                <ChevronRight className={`${isDark ? 'text-slate-600 group-hover:text-[#0fb5ab]' : 'text-[#42f5e9] group-hover:text-[#0fb5ab]'} transition-colors ml-0.5`} size={18} strokeWidth={3} />
-              </div>
+        {!loading && departments.length === 0 ? (
+          <div className={`${isDark ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-100'} rounded-[2.5rem] border p-10 sm:p-12 text-center shadow-bubble flex flex-col items-center justify-center space-y-4`}>
+            <div className={`w-20 h-20 rounded-[1.8rem] flex items-center justify-center border shadow-inner ${isDark ? 'bg-slate-700/70 text-[#42f5e9] border-slate-600' : 'bg-[#42f5e9]/10 text-[#0fb5ab] border-[#42f5e9]/20'}`}>
+              <BookOpen size={36} />
             </div>
-          ))}
-        </div>
+            <div className="space-y-1.5 max-w-sm">
+              <h2 className={`text-lg sm:text-xl font-black font-noto ${isDark ? 'text-white' : 'text-slate-800'}`}>
+                {t('no_classes', lang, madrasah?.institution_type)}
+              </h2>
+              <p className={`text-xs sm:text-sm font-bold font-noto leading-relaxed ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                {lang === 'bn'
+                  ? `এখনো কোনো ${t('class_name_label', lang, madrasah?.institution_type).replace('ের নাম', '').replace('এর নাম', '').replace('র নাম', '')} তৈরি করা হয়নি। সদস্যদের সুশৃঙ্খলভাবে পরিচালনা করতে শুরুতেই একটি তৈরি করুন।`
+                  : `No ${t('classes_title', lang, madrasah?.institution_type).toLowerCase()} have been created yet. Create one to organize your members.`}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+              {!readOnly && (
+                <button
+                  type="button"
+                  onClick={openCreateModal}
+                  className="bg-[#42f5e9] text-[#0fb5ab] px-6 py-3.5 rounded-2xl text-sm font-black font-noto flex items-center gap-2 active:scale-95 transition-all border border-[#42f5e9]/30 shadow-premium"
+                >
+                  <Plus size={18} strokeWidth={3.5} /> {t('new_class', lang, madrasah?.institution_type)}
+                </button>
+              )}
+              {onViewAllMembers && (
+                <button
+                  type="button"
+                  onClick={onViewAllMembers}
+                  className={`px-5 py-3.5 rounded-2xl text-sm font-black font-noto flex items-center gap-2 active:scale-95 transition-all border ${
+                    isDark
+                      ? 'bg-slate-700 text-slate-200 border-slate-600 hover:bg-slate-600'
+                      : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  <Users size={16} /> {lang === 'bn' ? 'সকল সদস্য দেখুন' : 'View All Members'}
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-4 lg:gap-6">
+            {departments.map(cls => (
+              <div key={cls.id} onClick={() => onClassClick(cls)} className={`${isDark ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-100'} p-4 sm:p-5 rounded-[2.2rem] border flex items-center justify-between active:scale-[0.98] transition-all group shadow-bubble relative overflow-hidden cursor-pointer`}>
+                <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
+                  <div className={`w-12 h-12 sm:w-14 sm:h-14 ${isDark ? 'bg-slate-700 text-[#0fb5ab] border-slate-600' : 'bg-[#42f5e9]/10 text-[#0fb5ab]'} rounded-2xl flex items-center justify-center shrink-0 border shadow-inner`}>
+                    <BookOpen size={20} className="sm:size-6" />
+                  </div>
+                  <div className="min-w-0 flex-1 pr-2">
+                    <div className="flex items-center gap-2">
+                      <h3 className={`font-black ${isDark ? 'text-white' : 'text-[#0fb5ab]'} text-[16px] sm:text-[18px] font-noto line-clamp-2 leading-tight tracking-tight break-words`}>
+                        {cls.name}
+                      </h3>
+                    </div>
+                    <div className="flex items-center gap-1.5 mt-1">
+                      <Users size={12} className={isDark ? 'text-[#0fb5ab]/60' : 'text-[#0fb5ab]/60'} />
+                      <p className={`text-[9px] font-black ${isDark ? 'text-slate-400' : 'text-slate-400'} uppercase tracking-[0.1em]`}>{cls.student_count || 0} {t('students_count', lang, madrasah?.institution_type)}</p>
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                  {!readOnly && (
+                    <>
+                      <button onClick={(e) => { e.stopPropagation(); setNewClassName(cls.name); setNewSortOrder(cls.sort_order?.toString() || ''); setNewAssociationType(parsedConfig?.departments_config?.[cls.id]?.association_type || ''); setEditingClass(cls); setShowModal(true); }} 
+                        className={`w-9 h-9 sm:w-10 sm:h-10 ${isDark ? 'bg-slate-700 text-[#0fb5ab] border-slate-600' : 'bg-[#42f5e9]/10 text-[#0fb5ab]'} rounded-xl flex items-center justify-center border active:scale-90 transition-all shadow-sm`}>
+                        <Edit3 size={14} className="sm:size-4" />
+                      </button>
+                      <button onClick={(e) => { e.stopPropagation(); setShowDeleteConfirm(cls); }} 
+                        className={`w-9 h-9 sm:w-10 sm:h-10 ${isDark ? 'bg-red-900/30 text-red-400 border-red-900/50' : 'bg-red-50 text-red-500'} rounded-xl flex items-center justify-center border active:scale-90 transition-all shadow-sm`}>
+                        <Trash2 size={14} className="sm:size-4" />
+                      </button>
+                    </>
+                  )}
+                  <ChevronRight className={`${isDark ? 'text-slate-600 group-hover:text-[#0fb5ab]' : 'text-[#42f5e9] group-hover:text-[#0fb5ab]'} transition-colors ml-0.5`} size={18} strokeWidth={3} />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {showModal && createPortal(
@@ -259,7 +381,9 @@ const Departments: React.FC<ClassesProps> = ({ onClassClick, lang, madrasah, dat
                   <h2 className={`text-xl font-black ${isDark ? 'text-white' : 'text-[#0fb5ab]'} font-noto tracking-tight`}>
                     {editingClass ? t('edit_class', lang, madrasah?.institution_type) : t('new_class', lang, madrasah?.institution_type)}
                   </h2>
-                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mt-1">Department Information</p>
+                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mt-1 font-noto">
+                    {getDepartmentSubtitle(madrasah?.institution_type, lang)}
+                  </p>
                </div>
             </div>
 
@@ -272,24 +396,24 @@ const Departments: React.FC<ClassesProps> = ({ onClassClick, lang, madrasah, dat
                   className={`w-full px-6 py-5 ${isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-100 text-[#0fb5ab]'} border-2 rounded-[1.8rem] font-black text-lg outline-none focus:border-[#42f5e9]/30 focus:bg-white transition-all shadow-inner`} 
                   value={newClassName} 
                   onChange={(e) => setNewClassName(e.target.value)}
-                  placeholder="যেমন: কেন্দ্রীয় কমিটি / কার্যকরী পরিষদ"
+                  placeholder={getDepartmentPlaceholder(madrasah?.institution_type, lang)}
                 />
               </div>
 
               <div className="space-y-2.5">
                 <label className="flex items-center gap-2 text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] px-2">
-                  <Hash size={12} /> সিরিয়াল নম্বর (Sorting)
+                  <Hash size={12} /> {lang === 'bn' ? 'সিরিয়াল নম্বর (ঐচ্ছিক)' : 'Sort Order (Optional)'}
                 </label>
                 <input 
                   type="number" 
                   className={`w-full px-6 py-5 ${isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-100 text-[#0fb5ab]'} border-2 rounded-[1.8rem] font-black text-lg outline-none focus:border-[#42f5e9]/30 focus:bg-white transition-all shadow-inner`} 
                   value={newSortOrder} 
                   onChange={(e) => setNewSortOrder(e.target.value)}
-                  placeholder="যেমন: ১"
+                  placeholder={lang === 'bn' ? 'যেমন: ১' : 'e.g. 1'}
                 />
               </div>
 
-              {madrasah?.institution_type === 'association' && (
+              {(madrasah?.institution_type === 'association' || madrasah?.institution_type === 'somiti') && (
                 <div className="space-y-2.5">
                   <label className="flex items-center gap-2 text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] px-2">
                     <BookOpen size={12} /> {lang === 'bn' ? 'সমিতির ধরন (ঐচ্ছিক)' : 'Association Type (Optional)'}
@@ -330,13 +454,19 @@ const Departments: React.FC<ClassesProps> = ({ onClassClick, lang, madrasah, dat
              </div>
              <div>
                 <h3 className={`text-xl font-black ${isDark ? 'text-white' : 'text-slate-800'} font-noto`}>{t('confirm_delete', lang)}</h3>
-                <p className="text-[11px] font-bold text-slate-400 mt-2 uppercase tracking-wider px-4">"{showDeleteConfirm.name}" কমিটির সকল সদস্যের তথ্য মুছে যাবে।</p>
+                <p className="text-[11px] font-bold text-slate-400 mt-2 uppercase tracking-wider px-4 font-noto">
+                  {lang === 'bn'
+                    ? `"${showDeleteConfirm.name}" এর সকল সদস্যের তথ্য মুছে যাবে।`
+                    : `All member records in "${showDeleteConfirm.name}" will be permanently deleted.`}
+                </p>
              </div>
              <div className="flex flex-col gap-3 pt-2">
                 <button onClick={handleDeleteClass} disabled={modalLoading} className="w-full py-5 bg-red-500 text-white font-black rounded-full shadow-xl shadow-red-100 active:scale-95 transition-all flex items-center justify-center text-md">
-                  {modalLoading ? <Loader2 className="animate-spin" size={22} /> : 'ডিলিট করুন'}
+                  {modalLoading ? <Loader2 className="animate-spin" size={22} /> : (lang === 'bn' ? 'ডিলিট করুন' : 'Delete')}
                 </button>
-                <button onClick={() => setShowDeleteConfirm(null)} className={`w-full py-4 ${isDark ? 'bg-slate-800 text-slate-400' : 'bg-slate-50 text-slate-400'} font-black rounded-full active:scale-95 transition-all text-sm uppercase tracking-widest`}>বাতিল</button>
+                <button onClick={() => setShowDeleteConfirm(null)} className={`w-full py-4 ${isDark ? 'bg-slate-800 text-slate-400' : 'bg-slate-50 text-slate-400'} font-black rounded-full active:scale-95 transition-all text-sm uppercase tracking-widest`}>
+                  {lang === 'bn' ? 'বাতিল' : 'Cancel'}
+                </button>
              </div>
           </div>
         </div>,

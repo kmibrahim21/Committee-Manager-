@@ -18,6 +18,7 @@ interface LayoutProps {
   madrasah: Institution | null;
   profile?: Profile | null;
   triggerRefresh?: () => void;
+  onDepartmentsTabClick?: () => void;
 }
 
 interface AppNotification {
@@ -28,7 +29,7 @@ interface AppNotification {
   time: string;
 }
 
-const Layout: React.FC<LayoutProps> = ({ children, currentView, setView, lang, madrasah, profile, triggerRefresh }) => {
+const Layout: React.FC<LayoutProps> = ({ children, currentView, setView, lang, madrasah, profile, triggerRefresh, onDepartmentsTabClick }) => {
   const isOnline = useOfflineStatus();
   const [showNotifications, setShowNotifications] = useState(false);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
@@ -192,7 +193,10 @@ const Layout: React.FC<LayoutProps> = ({ children, currentView, setView, lang, m
               </button>
               {(isSuperAdmin || role === 'org_admin' || role === 'executive' || (role !== 'member' && hasPermission('can_manage_members'))) && (
                 <button 
-                  onClick={() => setView(modules.modules.departments !== false ? 'departments' : 'members')} 
+                  onClick={() => {
+                    onDepartmentsTabClick?.();
+                    setView(modules.modules.departments !== false ? 'departments' : 'members');
+                  }} 
                   className={`flex items-center gap-4 p-4 rounded-2xl transition-all w-full ${isTabActive('departments') ? (madrasah?.theme === 'dark' ? 'bg-slate-800 text-[#42f5e9]' : 'bg-slate-50 text-[#0fb5ab]') : (madrasah?.theme === 'dark' ? 'text-white hover:bg-slate-800 hover:text-slate-300' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-700')}`}
                 >
                   <Users size={22} strokeWidth={isTabActive('departments') ? 2.5 : 2} />
@@ -414,7 +418,10 @@ const Layout: React.FC<LayoutProps> = ({ children, currentView, setView, lang, m
                 {/* 2. Departments / Members Tab */}
                 {(isSuperAdmin || role === 'org_admin' || role === 'executive' || (role !== 'member' && hasPermission('can_manage_members'))) && (
                   <button 
-                    onClick={() => setView(modules.modules.departments !== false ? 'departments' : 'members')} 
+                    onClick={() => {
+                      onDepartmentsTabClick?.();
+                      setView(modules.modules.departments !== false ? 'departments' : 'members');
+                    }} 
                     className={`relative flex flex-col items-center justify-center min-w-[56px] sm:min-w-[62px] min-h-[44px] gap-1 transition-all flex-1 px-1.5 py-1 rounded-2xl shrink-0 ${isTabActive('departments') ? (madrasah?.theme === 'dark' ? 'text-[#42f5e9] bg-[#42f5e9]/10 font-bold' : 'text-[#0fb5ab] bg-[#0fb5ab]/10 font-bold') : (madrasah?.theme === 'dark' ? 'text-slate-400 hover:text-slate-200' : 'text-slate-500 hover:text-slate-800')}`}
                   >
                     <Users size={20} strokeWidth={isTabActive('departments') ? 2.5 : 2} />

@@ -7,7 +7,7 @@ import {
   Zap, Mic, Volume2, Wallet
 } from 'lucide-react';
 import { supabase, smsApi } from 'supabase';
-import { Department, Member, Language, Institution } from 'types';
+import { Department, Member, Language, Institution, Profile } from 'types';
 import { t } from 'translations';
 import { bdDivisions, bdDistricts, bdThanas } from '../utils/bdData';
 import { DEFAULT_VOICE_RATE, resolveInstitutionVoiceRate } from '../utils/smsUtils';
@@ -25,6 +25,7 @@ interface StudentsProps {
   canSendSMS?: boolean;
   institutionId?: string;
   madrasah?: Institution | null;
+  profile?: Profile | null;
   onNavigateToWallet?: () => void;
 }
 
@@ -40,6 +41,7 @@ const Members: React.FC<StudentsProps> = ({
   canAdd,
   institutionId,
   madrasah,
+  profile,
   onNavigateToWallet
 }) => {
   const [students, setStudents] = useState<Member[]>([]);
@@ -143,13 +145,22 @@ const Members: React.FC<StudentsProps> = ({
 
       if (selectedClass?.id) {
         query = query.eq('department_id', selectedClass.id);
+      } else if (
+        profile?.role === 'executive' &&
+        Array.isArray(profile?.permissions?.allowed_departments) &&
+        profile.permissions.allowed_departments.length > 0
+      ) {
+        query = query.in('department_id', profile.permissions.allowed_departments);
       }
 
       if (searchQuery.trim()) {
-        query = query.ilike('name', `%${searchQuery}%`);
+        const safeQ = searchQuery.trim().replace(/[%,()*\\]/g, '').trim();
+        if (safeQ) {
+          query = query.or(`name.ilike.%${safeQ}%,phone.ilike.%${safeQ}%,member_id_number.ilike.%${safeQ}%`);
+        }
       }
 
-      if (madrasah?.institution_type === 'union') {
+      if (madrasah?.institution_type === 'union' || madrasah?.institution_type === 'sangha') {
         if (filterDivision.trim()) {
           query = query.ilike('address', `%"division":"${filterDivision.trim()}"%`);
         }
@@ -175,7 +186,7 @@ const Members: React.FC<StudentsProps> = ({
 
         setStudents(prev => (reset ? formattedData : [...prev, ...formattedData]));
         setHasMore(data.length === PAGE_SIZE);
-        if (!reset) setPage(currentPage + 1);
+        setPage(currentPage + 1);
       }
     } catch (err) {
       console.error(err);
@@ -183,12 +194,12 @@ const Members: React.FC<StudentsProps> = ({
       setLoading(false);
       setLoadingMore(false);
     }
-  }, [institutionId, selectedClass?.id, page, searchQuery, filterDivision, filterDistrict, filterThana, filterWard, madrasah?.institution_type]);
+  }, [institutionId, selectedClass?.id, page, searchQuery, filterDivision, filterDistrict, filterThana, filterWard, madrasah?.institution_type, profile?.role, profile?.permissions?.allowed_departments]);
 
   useEffect(() => {
     const timer = setTimeout(() => fetchStudents(true), 400);
     return () => clearTimeout(timer);
-  }, [searchQuery, filterDivision, filterDistrict, filterThana, filterWard, selectedClass?.id, dataVersion]);
+  }, [institutionId, searchQuery, filterDivision, filterDistrict, filterThana, filterWard, selectedClass?.id, dataVersion, profile?.role, profile?.permissions?.allowed_departments]);
 
   useEffect(() => {
     fetchTemplates();
@@ -548,7 +559,7 @@ const Members: React.FC<StudentsProps> = ({
             />
           </div>
 
-          {madrasah?.institution_type === 'union' && (
+          {(madrasah?.institution_type === 'union' || madrasah?.institution_type === 'sangha') && (
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-3">
               <div className="relative">
                 <select

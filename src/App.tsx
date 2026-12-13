@@ -363,7 +363,7 @@ const App: React.FC = () => {
                   onNavigateToAttendance={() => setView('attendance')}
                   onNavigateToExams={() => setView('meetings')}
                   onNavigateToMeetings={() => setView('meetings')}
-                  onNavigateToClasses={() => setView('departments')}
+                  onNavigateToClasses={() => { setSelectedClass(null); setView('departments'); }}
                   onNavigateToMembers={() => { setSelectedClass(null); setView('members'); }}
                   onNavigateToTeachers={() => setView('executives')}
                   onNavigateToVoiceBroadcast={() => {
@@ -375,7 +375,16 @@ const App: React.FC = () => {
                 />;
       case 'departments':
         if (role === 'member') { setView('home'); return null; }
-        return <Departments onClassClick={(cls) => { setSelectedClass(cls); setView('members'); }} lang={lang} madrasah={madrasah} dataVersion={dataVersion} triggerRefresh={triggerRefresh} readOnly={role !== 'org_admin' && role !== 'super_admin' && !profile?.permissions?.can_manage_departments} profile={profile} />;
+        return <Departments
+                  onClassClick={(cls) => { setSelectedClass(cls); setView('members'); }}
+                  onViewAllMembers={() => { setSelectedClass(null); setView('members'); }}
+                  lang={lang}
+                  madrasah={madrasah}
+                  dataVersion={dataVersion}
+                  triggerRefresh={triggerRefresh}
+                  readOnly={role !== 'org_admin' && role !== 'super_admin' && !profile?.permissions?.can_manage_departments}
+                  profile={profile}
+                />;
       case 'members':
         return <Members 
                   selectedClass={selectedClass} 
@@ -390,6 +399,8 @@ const App: React.FC = () => {
                   canSendSMS={role === 'org_admin' || role === 'super_admin' || !!profile?.permissions?.can_send_sms}
                   institutionId={madrasah?.id}
                   madrasah={madrasah}
+                  profile={profile}
+                  onNavigateToWallet={() => { setWalletTab('bulk-sms'); setView('wallet-sms'); }}
                 />;
       case 'executives':
         if (role === 'member') { setView('home'); return null; }
@@ -413,7 +424,14 @@ const App: React.FC = () => {
         if (madrasah?.institution_type === 'sangha' || madrasah?.institution_type === 'union') {
           return <SonghoManagement lang={lang} madrasah={madrasah} onBack={() => setView('account')} role={role} profile={profile} onUpdate={refreshMadrasah} />;
         }
-        return <AssociationManagement lang={lang} madrasah={madrasah} onBack={() => setView('account')} role={role} profile={profile} />;
+        return <AssociationManagement
+                  lang={lang}
+                  madrasah={madrasah}
+                  onBack={() => setView('account')}
+                  onNavigateToDepartments={() => { setSelectedClass(null); setView('departments'); }}
+                  role={role}
+                  profile={profile}
+                />;
       case 'account':
         if (role === 'super_admin' || role === 'manager') {
           return <SuperAccount lang={lang} setLang={(l) => { setLang(l); localStorage.setItem('app_lang', l); }} initialMadrasah={madrasah} setView={setView} onLogout={handleLogout} onProfileUpdate={refreshMadrasah} />;
@@ -521,7 +539,15 @@ const App: React.FC = () => {
   };
 
   return (
-    <Layout currentView={view} setView={setView} lang={lang} madrasah={madrasah} profile={profile} triggerRefresh={triggerRefresh}>
+    <Layout
+      currentView={view}
+      setView={setView}
+      lang={lang}
+      madrasah={madrasah}
+      profile={profile}
+      triggerRefresh={triggerRefresh}
+      onDepartmentsTabClick={() => setSelectedClass(null)}
+    >
       <OfflineIndicator />
       {isVercel && missingVars && (
         <div className="bg-red-600 text-white p-2 text-[10px] font-black text-center sticky top-0 z-[100] uppercase tracking-widest px-10">

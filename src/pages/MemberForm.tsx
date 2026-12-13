@@ -72,10 +72,21 @@ const StudentForm: React.FC<StudentFormProps> = ({ student, madrasah, defaultCla
 
   const isDark = madrasah?.theme === 'dark';
 
+  const parsedConfig = React.useMemo(() => {
+    if (!madrasah?.config_json) return {};
+    if (typeof madrasah.config_json === 'string') {
+      try { return JSON.parse(madrasah.config_json); } catch { return {}; }
+    }
+    return madrasah.config_json || {};
+  }, [madrasah?.config_json]);
+
+  const isDepartmentsEnabled = parsedConfig?.modules?.departments !== false;
+  const isUnionOrSangha = madrasah?.institution_type === 'union' || madrasah?.institution_type === 'sangha';
+
   useEffect(() => {
     fetchClasses();
     fetchCustomMemberTypes();
-  }, []);
+  }, [madrasah?.id]);
 
   useEffect(() => {
     if (student) {
@@ -122,22 +133,24 @@ const StudentForm: React.FC<StudentFormProps> = ({ student, madrasah, defaultCla
   };
 
   const fetchClasses = async () => {
-    const cached = offlineApi.getCache('departments');
+    if (!madrasah?.id) return;
+    const cacheKey = `departments_${madrasah.id}`;
+    const cached = offlineApi.getCache(cacheKey);
     if (cached) setClasses(sortMadrasahClasses(cached));
 
-    if (navigator.onLine && madrasah) {
+    if (navigator.onLine) {
       const { data } = await supabase.from('departments').select('*').eq('institution_id', madrasah.id);
       if (data) {
         const sorted = sortMadrasahClasses(data);
         setClasses(sorted);
-        offlineApi.setCache('departments', sorted);
+        offlineApi.setCache(cacheKey, sorted);
       }
     }
   };
 
   const getSelectedClassName = () => {
     const cls = departments.find(c => c.id === classId);
-    return cls ? cls.name : (lang === 'bn' ? 'কমিটি নির্বাচন করুন' : 'Choose Committee');
+    return cls ? cls.name : t('class_choose', lang, madrasah?.institution_type);
   };
 
   const getMemberTypeLabel = (type: string) => {
@@ -170,7 +183,6 @@ const StudentForm: React.FC<StudentFormProps> = ({ student, madrasah, defaultCla
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const isDepartmentsEnabled = madrasah?.config_json?.modules?.departments !== false;
     if (!name.trim() || !phone.trim() || (isDepartmentsEnabled && !classId) || !madrasah) {
       setErrorModal({ show: true, message: lang === 'bn' ? 'সব তথ্য পূরণ করুন' : 'Fill required fields' });
       return;
@@ -195,11 +207,7 @@ const StudentForm: React.FC<StudentFormProps> = ({ student, madrasah, defaultCla
     setLoading(true);
     try {
       if (!isEditing) {
-        let cfg: any = madrasah.config_json || {};
-        if (typeof cfg === 'string') {
-          try { cfg = JSON.parse(cfg); } catch { cfg = {}; }
-        }
-        const memberLimit = Number(cfg?.member_limit) || 0;
+        const memberLimit = Number(parsedConfig?.member_limit) || 0;
         if (memberLimit > 0 && navigator.onLine) {
           const { count, error: countErr } = await supabase
             .from('members')
@@ -219,7 +227,7 @@ const StudentForm: React.FC<StudentFormProps> = ({ student, madrasah, defaultCla
       }
 
       let addressPayload = student?.address || null;
-      if (madrasah?.institution_type === 'union') {
+      if (isUnionOrSangha) {
         addressPayload = JSON.stringify({
           division: division.trim(),
           district: district.trim(),
@@ -356,11 +364,11 @@ const StudentForm: React.FC<StudentFormProps> = ({ student, madrasah, defaultCla
               </div>
             </div>
 
-            {madrasah?.config_json?.modules?.departments !== false && (
+            {isDepartmentsEnabled && (
             <div className="space-y-2">
               <label className={`flex items-center gap-2 text-[9px] font-black ${isDark ? 'text-blue-400' : 'text-[#1E40AF]'} uppercase tracking-wider px-2`}>
                 <List size={11} className="text-[#2563EB]" /> 
-                {lang === 'bn' ? 'কমিটি / শাখা' : 'Committee/Branch'}
+                {t('class_name_label', lang, madrasah?.institution_type)}
               </label>
               <div 
                 onClick={() => setShowClassModal(true)} 
@@ -469,7 +477,7 @@ const StudentForm: React.FC<StudentFormProps> = ({ student, madrasah, defaultCla
           </div>
         </div>
 
-        {madrasah?.institution_type === 'union' && (
+        {isUnionOrSangha && (
           <div className={`${isDark ? 'bg-slate-800 border-slate-700 shadow-none' : 'bg-white border-slate-100 shadow-[0_30px_80px_-20px_rgba(0,0,0,0.08)]'} p-6 rounded-[2.5rem] border space-y-6`}>
             <div className="flex items-center gap-3 px-2">
               <div className="w-1.5 h-5 bg-[#2563EB] rounded-full" />
@@ -652,7 +660,7 @@ const StudentForm: React.FC<StudentFormProps> = ({ student, madrasah, defaultCla
         <div className="modal-overlay bg-[#080A12]/60 backdrop-blur-2xl animate-in fade-in duration-300">
           <div className={`${isDark ? 'bg-slate-800 border-slate-700 shadow-2xl' : 'bg-white border-[#2563EB]/5 shadow-[0_40px_100px_rgba(37,99,235,0.15)]'} w-full max-w-sm rounded-[2.5rem] p-8 relative animate-in zoom-in-95 duration-300 border`}>
             <button onClick={() => setShowClassModal(false)} className="absolute top-8 right-8 text-slate-400 hover:text-[#2563EB] transition-all"><X size={22} strokeWidth={3} /></button>
-            <h2 className={`text-lg font-black ${isDark ? 'text-white' : 'text-[#1E3A8A]'} font-noto mb-6`}>{lang === 'bn' ? 'কমিটি নির্বাচন' : 'Select Committee'}</h2>
+            <h2 className={`text-lg font-black ${isDark ? 'text-white' : 'text-[#1E3A8A]'} font-noto mb-6`}>{t('select_class', lang, madrasah?.institution_type)}</h2>
             <div className="space-y-2.5 max-h-72 overflow-y-auto pr-2 custom-scrollbar">
                {departments.map(cls => (
                  <button key={cls.id} onClick={() => { setClassId(cls.id); setShowClassModal(false); }} className={`w-full p-4 rounded-[1.5rem] font-black transition-all flex items-center justify-between border-2 ${classId === cls.id ? 'bg-[#2563EB] border-[#2563EB] text-white shadow-xl' : isDark ? 'bg-slate-900 border-slate-700 text-blue-400' : 'bg-slate-50 border-slate-100 text-[#1E3A8A]'}`}>

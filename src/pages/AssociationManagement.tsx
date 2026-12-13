@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { ChevronLeft, Sliders, Shield, BookOpen, Percent, HandCoins, PiggyBank, Settings2, Check, Loader2, AlertCircle, Handshake, Network, HeartPulse, Compass, GraduationCap, Briefcase, Users2, Heart, Scale, Coins, Wallet, History, Users } from 'lucide-react';
+import { ChevronLeft, Sliders, Shield, BookOpen, Percent, HandCoins, PiggyBank, Settings2, Check, Loader2, AlertCircle, Handshake, Network, HeartPulse, Compass, GraduationCap, Briefcase, Users2, Heart, Scale, Coins, Wallet, History, Users, Plus, FolderPlus } from 'lucide-react';
 import { Institution, Language, Department, Profile } from '../types';
 import { supabase } from '../supabase';
 
@@ -7,32 +7,71 @@ interface Props {
   lang: Language;
   madrasah: Institution | null;
   onBack: () => void;
+  onNavigateToDepartments?: () => void;
   role?: string;
   profile?: Profile | null;
 }
 
-const AssociationManagement: React.FC<Props> = ({ lang, madrasah, onBack, role, profile }) => {
-  const parsedConfig = typeof madrasah?.config_json === 'string' ? (()=>{try{return JSON.parse(madrasah.config_json)}catch(e){return {}}})() : (madrasah?.config_json || {});
+const ASSOCIATION_TYPE_OPTIONS: Array<{ value: string; bn: string; en: string }> = [
+  { value: 'savings', bn: 'সঞ্চয় সমিতি', en: 'Savings Association' },
+  { value: 'qard_hasan', bn: 'করযে হাসানা সমিতি', en: 'Qard Hasan Association' },
+  { value: 'capital_share', bn: 'মূলধন/শেয়ার সমিতি', en: 'Capital / Share Association' },
+  { value: 'mudaraba', bn: 'মুদারাবা ভিত্তিক সমিতি', en: 'Mudaraba Association' },
+  { value: 'musharaka', bn: 'মুশারাকা ভিত্তিক সমিতি', en: 'Musharaka Association' },
+  { value: 'islamic_welfare', bn: 'ইসলামিক কল্যাণ/সামাজিক সমিতি', en: 'Islamic Welfare Association' },
+  { value: 'hajj_savings', bn: 'ইসলামিক হজ/উমরাহ সঞ্চয় সমিতি', en: 'Hajj / Umrah Savings Association' },
+  { value: 'islamic_education', bn: 'ইসলামিক শিক্ষা সমিতি', en: 'Islamic Education Association' },
+  { value: 'cooperative_business', bn: 'সমবায়ধর্মী ইসলামিক ব্যবসায়িক সমিতি', en: 'Cooperative Business Association' },
+];
+
+const parseInstitutionConfig = (config: any) => {
+  if (!config) return {};
+  if (typeof config === 'string') {
+    try {
+      return JSON.parse(config);
+    } catch {
+      return {};
+    }
+  }
+  return config || {};
+};
+
+const AssociationManagement: React.FC<Props> = ({ lang, madrasah, onBack, onNavigateToDepartments, role, profile }) => {
+  const [parsedConfig, setParsedConfig] = useState<any>(() => parseInstitutionConfig(madrasah?.config_json));
   const [departments, setDepartments] = useState<Department[]>([]);
   const [selectedDept, setSelectedDept] = useState<Department | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [savingType, setSavingType] = useState(false);
+  const [pendingAssocType, setPendingAssocType] = useState('');
   const [settings, setSettings] = useState<any>({});
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   const isDark = madrasah?.theme === 'dark';
 
   useEffect(() => {
+    setParsedConfig(parseInstitutionConfig(madrasah?.config_json));
+  }, [madrasah?.id, madrasah?.config_json]);
+
+  useEffect(() => {
     if (madrasah) fetchDepartments();
-  }, [madrasah]);
+  }, [madrasah?.id]);
 
   const fetchDepartments = async () => {
+    if (!madrasah?.id) return;
     setLoading(true);
     try {
-      const { data } = await supabase.from('departments').select('*').eq('institution_id', madrasah?.id);
+      const { data } = await supabase.from('departments').select('*').eq('institution_id', madrasah.id);
       if (data) {
         setDepartments(data);
         if (data.length > 0) {
-          selectDepartment(data[0]);
+          const cfg = parseInstitutionConfig(madrasah.config_json);
+          setSelectedDept(data[0]);
+          setSettings(cfg?.departments_config?.[data[0].id]?.management_settings || {});
+          setPendingAssocType('');
+        } else {
+          setSelectedDept(null);
+          setSettings({});
         }
       }
     } catch (e) {
@@ -45,38 +84,86 @@ const AssociationManagement: React.FC<Props> = ({ lang, madrasah, onBack, role, 
   const selectDepartment = (dept: Department) => {
     setSelectedDept(dept);
     setSettings(parsedConfig?.departments_config?.[dept.id]?.management_settings || {});
+    setPendingAssocType('');
+    setFeedback(null);
   };
 
   const handleSettingChange = (key: string, value: any) => {
     setSettings({ ...settings, [key]: value });
   };
 
-  
-  const saveSettings = async () => {
-    if (!selectedDept || !madrasah) return;
-    setSaving(true);
+  const handleAssignAssociationType = async () => {
+    if (!selectedDept || !madrasah || !pendingAssocType) return;
+    setSavingType(true);
+    setFeedback(null);
     try {
-      const currentConfig = parsedConfig;
-      const deptConfigs = currentConfig.departments_config || {};
-      
+      const currentConfig = { ...parsedConfig };
+      const deptConfigs = { ...(currentConfig.departments_config || {}) };
+
       deptConfigs[selectedDept.id] = {
         ...(deptConfigs[selectedDept.id] || {}),
-        management_settings: settings
+        association_type: pendingAssocType,
       };
-      
+
       const newConfig = { ...currentConfig, departments_config: deptConfigs };
-      
+
       const { error } = await supabase
         .from('institutions')
         .update({ config_json: newConfig })
         .eq('id', madrasah.id);
-        
+
       if (error) throw error;
-      madrasah.config_json = newConfig; // mutate local state
-      
-      alert(lang === 'bn' ? 'সেটিংস সেভ হয়েছে!' : 'Settings saved successfully!');
+      madrasah.config_json = newConfig;
+      setParsedConfig(newConfig);
+      setSettings(deptConfigs[selectedDept.id]?.management_settings || {});
+      setPendingAssocType('');
+      setFeedback({
+        type: 'success',
+        message: lang === 'bn' ? 'সমিতির ধরন সংরক্ষিত হয়েছে!' : 'Association type assigned successfully!',
+      });
     } catch (e: any) {
-      alert('Error: ' + e.message);
+      setFeedback({
+        type: 'error',
+        message: (lang === 'bn' ? 'ত্রুটি: ' : 'Error: ') + (e?.message || 'Failed to save'),
+      });
+    } finally {
+      setSavingType(false);
+    }
+  };
+
+  const saveSettings = async () => {
+    if (!selectedDept || !madrasah) return;
+    setSaving(true);
+    setFeedback(null);
+    try {
+      const currentConfig = { ...parsedConfig };
+      const deptConfigs = { ...(currentConfig.departments_config || {}) };
+
+      deptConfigs[selectedDept.id] = {
+        ...(deptConfigs[selectedDept.id] || {}),
+        management_settings: settings,
+      };
+
+      const newConfig = { ...currentConfig, departments_config: deptConfigs };
+
+      const { error } = await supabase
+        .from('institutions')
+        .update({ config_json: newConfig })
+        .eq('id', madrasah.id);
+
+      if (error) throw error;
+      madrasah.config_json = newConfig;
+      setParsedConfig(newConfig);
+
+      setFeedback({
+        type: 'success',
+        message: lang === 'bn' ? 'সেটিংস সেভ হয়েছে!' : 'Settings saved successfully!',
+      });
+    } catch (e: any) {
+      setFeedback({
+        type: 'error',
+        message: (lang === 'bn' ? 'ত্রুটি: ' : 'Error: ') + (e?.message || 'Failed to save'),
+      });
     } finally {
       setSaving(false);
     }
@@ -108,6 +195,50 @@ const AssociationManagement: React.FC<Props> = ({ lang, madrasah, onBack, role, 
       </div>
 
       <div className="p-4 max-w-3xl mx-auto space-y-6 mt-6">
+        {feedback && (
+          <div
+            className={`p-4 rounded-2xl border flex items-center gap-3 text-sm font-bold animate-in fade-in ${
+              feedback.type === 'success'
+                ? isDark
+                  ? 'bg-emerald-950/60 border-emerald-800 text-emerald-300'
+                  : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                : isDark
+                  ? 'bg-red-950/60 border-red-800 text-red-300'
+                  : 'bg-red-50 border-red-200 text-red-700'
+            }`}
+          >
+            {feedback.type === 'success' ? <Check size={18} className="shrink-0" /> : <AlertCircle size={18} className="shrink-0" />}
+            <span>{feedback.message}</span>
+          </div>
+        )}
+
+        {/* Empty State when no association groups / departments exist */}
+        {departments.length === 0 && (
+          <div className={`p-8 sm:p-10 rounded-[2.5rem] border shadow-sm text-center space-y-5 ${isDark ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-100'}`}>
+            <div className={`w-16 h-16 mx-auto rounded-3xl flex items-center justify-center ${isDark ? 'bg-slate-900 text-[#42f5e9]' : 'bg-[#42f5e9]/15 text-[#0fb5ab]'}`}>
+              <FolderPlus size={32} />
+            </div>
+            <div className="space-y-2 max-w-md mx-auto">
+              <h2 className={`text-lg font-black ${isDark ? 'text-white' : 'text-slate-800'}`}>
+                {lang === 'bn' ? 'এখনো কোনো সমিতি তৈরি করা হয়নি' : 'No Association Groups Created Yet'}
+              </h2>
+              <p className="text-xs font-bold text-slate-400 leading-relaxed">
+                {lang === 'bn'
+                  ? 'সমিতির নীতিমালা ও নিয়মকানুন কনফিগার করার আগে প্রথমে একটি সমিতি তৈরি করুন এবং তার ধরন নির্বাচন করুন।'
+                  : 'Create an association group first so you can configure its type and policy rules here.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => (onNavigateToDepartments ? onNavigateToDepartments() : onBack())}
+              className="inline-flex items-center justify-center gap-2 px-6 py-4 rounded-full bg-[#42f5e9] text-[#0fb5ab] font-black text-sm shadow-premium active:scale-95 transition-all"
+            >
+              <Plus size={18} strokeWidth={3} />
+              <span>{lang === 'bn' ? 'সমিতি তৈরি করুন' : 'Create Association Group'}</span>
+            </button>
+          </div>
+        )}
+
         {/* Committee Selector */}
         {departments.length > 1 && (
           <div className={`p-6 rounded-[2.5rem] border shadow-sm ${isDark ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-100'}`}>
@@ -129,14 +260,58 @@ const AssociationManagement: React.FC<Props> = ({ lang, madrasah, onBack, role, 
         )}
 
         {selectedDept && !parsedConfig?.departments_config?.[selectedDept.id]?.association_type && (
-          <div className="text-center p-10">
-            <AlertCircle className="mx-auto text-slate-400 mb-4" size={48} />
-            <p className={`font-bold ${isDark ? 'text-white' : 'text-slate-700'}`}>
-              {lang === 'bn' ? 'এই সমিতির কোনো ধরন (Association Type) নির্ধারণ করা নেই।' : 'No association type assigned.'}
-            </p>
-            <p className="text-xs text-slate-400 mt-2">
-              {lang === 'bn' ? 'নতুন সমিতি যোগ বা এডিট করার সময় ধরন নির্বাচন করুন।' : 'Set it up when creating or editing a committee.'}
-            </p>
+          <div className={`p-6 sm:p-8 rounded-[2.5rem] border shadow-sm space-y-6 ${isDark ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-100'}`}>
+            <div className="text-center space-y-2">
+              <div className={`w-14 h-14 mx-auto rounded-2xl flex items-center justify-center ${isDark ? 'bg-slate-900 text-amber-400' : 'bg-amber-50 text-amber-500'}`}>
+                <AlertCircle size={28} />
+              </div>
+              <h2 className={`text-lg font-black ${isDark ? 'text-white' : 'text-slate-800'}`}>
+                {lang === 'bn'
+                  ? `"${selectedDept.name}"-এর ধরন নির্ধারণ করুন`
+                  : `Assign Type for "${selectedDept.name}"`}
+              </h2>
+              <p className="text-xs font-bold text-slate-400 max-w-md mx-auto">
+                {lang === 'bn'
+                  ? 'এই সমিতির কোনো ধরন (Association Type) নির্ধারণ করা নেই। নিচ থেকে ধরন নির্বাচন করে সেভ করলে সাথে সাথেই এর নীতিমালা ফর্ম চালু হবে।'
+                  : 'No association type is assigned yet. Choose a type below and save to unlock its policy configuration immediately.'}
+              </p>
+            </div>
+
+            <div className="space-y-3 max-w-md mx-auto">
+              <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest px-1 block">
+                {lang === 'bn' ? 'সমিতির ধরন নির্বাচন করুন' : 'Select Association Type'}
+              </label>
+              <select
+                value={pendingAssocType}
+                onChange={(e) => setPendingAssocType(e.target.value)}
+                className={`w-full h-14 px-4 rounded-2xl border-2 font-bold text-sm outline-none transition-all ${isDark ? 'bg-slate-900 border-slate-700 text-white focus:border-[#42f5e9]' : 'bg-slate-50 border-slate-200 text-slate-800 focus:border-[#0fb5ab]'}`}
+              >
+                <option value="">
+                  {lang === 'bn' ? '-- ধরন নির্বাচন করুন --' : '-- Choose Association Type --'}
+                </option>
+                {ASSOCIATION_TYPE_OPTIONS.map(opt => (
+                  <option key={opt.value} value={opt.value}>
+                    {lang === 'bn' ? opt.bn : opt.en}
+                  </option>
+                ))}
+              </select>
+
+              <button
+                type="button"
+                onClick={handleAssignAssociationType}
+                disabled={!pendingAssocType || savingType}
+                className="w-full py-4 bg-[#42f5e9] text-[#0fb5ab] font-black text-sm rounded-full shadow-premium flex items-center justify-center gap-2 active:scale-95 transition-all disabled:opacity-50"
+              >
+                {savingType ? (
+                  <Loader2 className="animate-spin" size={20} />
+                ) : (
+                  <>
+                    <Check size={18} strokeWidth={3} />
+                    <span>{lang === 'bn' ? 'ধরন সেভ করুন' : 'Save Association Type'}</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         )}
 

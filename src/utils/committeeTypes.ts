@@ -27,7 +27,7 @@ export const COMMITTEE_TYPES: CommitteeTypeConfig[] = [
     labelBn: 'সমিতি',
     labelEn: 'Association',
     icon: PiggyBank,
-    defaultModules: ['attendance', 'meetings', 'minutes', 'accounting', 'voice_broadcast', 'sms', 'polls', 'notices', 'qard_hasan']
+    defaultModules: ['departments', 'attendance', 'meetings', 'minutes', 'accounting', 'voice_broadcast', 'sms', 'polls', 'notices', 'qard_hasan']
   },
   {
     id: 'organization',
@@ -41,21 +41,21 @@ export const COMMITTEE_TYPES: CommitteeTypeConfig[] = [
     labelBn: 'ক্লাব',
     labelEn: 'Club',
     icon: Trophy,
-    defaultModules: ['attendance', 'meetings', 'minutes', 'events', 'accounting', 'voice_broadcast', 'sms', 'polls', 'notices']
+    defaultModules: ['departments', 'attendance', 'meetings', 'minutes', 'events', 'accounting', 'voice_broadcast', 'sms', 'polls', 'notices']
   },
   {
     id: 'foundation',
     labelBn: 'ফাউন্ডেশন',
     labelEn: 'Foundation',
     icon: Gift,
-    defaultModules: ['attendance', 'meetings', 'minutes', 'events', 'accounting', 'voice_broadcast', 'sms', 'polls', 'notices']
+    defaultModules: ['departments', 'attendance', 'meetings', 'minutes', 'events', 'accounting', 'voice_broadcast', 'sms', 'polls', 'notices']
   },
   {
     id: 'trust',
     labelBn: 'ট্রাস্ট',
     labelEn: 'Trust',
     icon: Landmark,
-    defaultModules: ['attendance', 'meetings', 'minutes', 'accounting', 'voice_broadcast', 'sms', 'notices']
+    defaultModules: ['departments', 'attendance', 'meetings', 'minutes', 'accounting', 'voice_broadcast', 'sms', 'notices']
   },
   {
     id: 'council',
@@ -69,21 +69,21 @@ export const COMMITTEE_TYPES: CommitteeTypeConfig[] = [
     labelBn: 'সংঘ',
     labelEn: 'Sangha',
     icon: Activity,
-    defaultModules: ['attendance', 'meetings', 'minutes', 'events', 'accounting', 'voice_broadcast', 'sms', 'polls', 'notices']
+    defaultModules: ['departments', 'attendance', 'meetings', 'minutes', 'events', 'accounting', 'voice_broadcast', 'sms', 'polls', 'notices']
   },
   {
     id: 'forum',
     labelBn: 'ফোরাম',
     labelEn: 'Forum',
     icon: HelpCircle,
-    defaultModules: ['attendance', 'meetings', 'minutes', 'events', 'accounting', 'voice_broadcast', 'sms', 'polls', 'notices']
+    defaultModules: ['departments', 'attendance', 'meetings', 'minutes', 'events', 'accounting', 'voice_broadcast', 'sms', 'polls', 'notices']
   },
   {
     id: 'society',
     labelBn: 'সোসাইটি',
     labelEn: 'Society',
     icon: Building2,
-    defaultModules: ['attendance', 'meetings', 'minutes', 'events', 'accounting', 'voice_broadcast', 'sms', 'polls', 'notices']
+    defaultModules: ['departments', 'attendance', 'meetings', 'minutes', 'events', 'accounting', 'voice_broadcast', 'sms', 'polls', 'notices']
   },
   {
     id: 'federation',
